@@ -17,8 +17,11 @@ use std::process::ExitCode;
 
 use config::Config;
 
-const USAGE: &str = concat!("\
-net-watchdog v", env!("CARGO_PKG_VERSION"), " — memulihkan koneksi internet secara otomatis
+const USAGE: &str = concat!(
+    "\
+net-watchdog v",
+    env!("CARGO_PKG_VERSION"),
+    " — memulihkan koneksi internet secara otomatis
 
 Pemakaian:
   net-watchdog status           status service, ringkasan gangguan 7 hari, dan 20 baris log terakhir
@@ -27,7 +30,8 @@ Pemakaian:
   net-watchdog uninstall        hentikan & hapus service                   (Administrator)
   net-watchdog run [--dry-run]  jalankan di konsol (debug); --dry-run = hanya log, tanpa tindakan
   net-watchdog version          tampilkan versi
-");
+"
+);
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -51,7 +55,7 @@ fn main() -> ExitCode {
         // Dipanggil oleh watchdog sendiri untuk menampilkan notifikasi di session pengguna.
         "notify" => match (args.get(1), args.get(2)) {
             (Some(kind), Some(body)) => notify::show(kind, body).map_err(Into::into),
-            _ => Err("pemakaian: net-watchdog notify <down|up> <pesan>".into()),
+            _ => Err("pemakaian: net-watchdog notify <down|up|unstable> <pesan>".into()),
         },
         "run" => {
             let dry_run = args.iter().any(|a| a == "--dry-run");
@@ -83,7 +87,12 @@ fn run_console(dry_run: bool) -> Result<(), Box<dyn std::error::Error>> {
     log::init((!dry_run).then(config::log_path), true);
     let file = config::ConfigFile::new(config::config_path());
     // Hentikan dengan Ctrl+C.
-    watchdog::run(file, dry_run, watchdog::Signals::default(), notify::Origin::Console);
+    watchdog::run(
+        file,
+        dry_run,
+        watchdog::Signals::default(),
+        notify::Origin::Console,
+    );
     Ok(())
 }
 
@@ -97,11 +106,23 @@ fn check() {
     for a in &adapters {
         println!("  {a:?}{}", if a.enabled { "" } else { ", dinonaktifkan" });
     }
-    let indices: Vec<u32> = adapters.iter().filter(|a| a.connected).map(|a| a.index).collect();
+    let indices: Vec<u32> = adapters
+        .iter()
+        .filter(|a| a.connected)
+        .map(|a| a.index)
+        .collect();
     let gws = net::default_gateways(&indices);
-    println!("Default gateway: {}", if gws.is_empty() { "(tidak ada)".into() } else {
-        gws.iter().map(|g| g.to_string()).collect::<Vec<_>>().join(", ")
-    });
+    println!(
+        "Default gateway: {}",
+        if gws.is_empty() {
+            "(tidak ada)".into()
+        } else {
+            gws.iter()
+                .map(|g| g.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    );
     let ok = |b: bool| if b { "OK" } else { "gagal" };
     for &g in &gws {
         println!(

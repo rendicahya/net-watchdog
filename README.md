@@ -49,6 +49,13 @@ Selama putus, koneksi dicek ulang tiap 5 detik untuk mengonfirmasi gangguan dan 
 
 Kabel LAN dicabut tapi Wi-Fi tersambung (atau sebaliknya) bukan gangguan: Windows langsung memindahkan rute, internet tetap jalan, jadi tidak ada notifikasi.
 
+Jika koneksi putus-sambung (4 gangguan atau lebih dalam 10 menit), watchdog memberi satu notifikasi "Koneksi tidak stabil". Sampai koneksi stabil 5 menit:
+
+- notifikasi putus/pulih ditahan, kecuali untuk gangguan yang bertahan ≥ 1 menit;
+- koneksi hanya dicek berkala, tidak lagi setiap kali jaringan berubah.
+
+Di luar kondisi itu, cek karena perubahan jaringan juga berjarak minimal 5 detik, jadi adapter yang terus naik-turun tidak memicu ping beruntun.
+
 ## Persyaratan
 
 - Windows 10 atau 11 (x64)
@@ -206,7 +213,7 @@ cargo build --release   # hasil: target\release\net-watchdog.exe
 | `src/main.rs` | CLI |
 | `src/status.rs` | Perintah `status` |
 | `src/summary.rs` | Ringkasan gangguan dari log |
-| `src/watchdog.rs` | Loop utama, diagnosis, dan state machine pemulihan |
+| `src/watchdog.rs` | Loop utama, diagnosis, dan state machine pemulihan (`Monitor`, tanpa I/O sehingga bisa dites) |
 | `src/net.rs` | Daftar adapter, gateway, ping ICMP, cek HTTP (Win32 IP Helper) |
 | `src/wifi.rs` | Native Wi-Fi API (profil, status, connect) |
 | `src/recover.rs` | Renew DHCP, restart adapter, reconnect Wi-Fi |

@@ -34,6 +34,8 @@ const SHOW_FOR: Duration = Duration::from_secs(10);
 pub enum Kind {
     Down,
     Up,
+    /// Koneksi putus-sambung berulang kali dalam waktu singkat.
+    Unstable,
 }
 
 impl Kind {
@@ -41,6 +43,7 @@ impl Kind {
         match self {
             Kind::Down => "down",
             Kind::Up => "up",
+            Kind::Unstable => "unstable",
         }
     }
 
@@ -48,6 +51,7 @@ impl Kind {
         match self {
             Kind::Down => "Internet putus",
             Kind::Up => "Internet kembali",
+            Kind::Unstable => "Koneksi tidak stabil",
         }
     }
 }
@@ -122,7 +126,12 @@ fn spawn_in_user_session(exe: &str, cmdline: &str) -> std::io::Result<()> {
             null(),
             null(),
             0,
-            CREATE_NO_WINDOW | if have_env { CREATE_UNICODE_ENVIRONMENT } else { 0 },
+            CREATE_NO_WINDOW
+                | if have_env {
+                    CREATE_UNICODE_ENVIRONMENT
+                } else {
+                    0
+                },
             if have_env { env } else { null() },
             null(),
             &si,
@@ -148,11 +157,12 @@ fn copy_into<const N: usize>(dst: &mut [u16; N], s: &str) {
     }
 }
 
-/// Dijalankan oleh `net-watchdog notify <down|up> <pesan>` di session pengguna.
+/// Dijalankan oleh `net-watchdog notify <down|up|unstable> <pesan>` di session pengguna.
 pub fn show(kind_arg: &str, body: &str) -> Result<(), String> {
     let kind = match kind_arg {
         "down" => Kind::Down,
         "up" => Kind::Up,
+        "unstable" => Kind::Unstable,
         _ => return Err(format!("jenis notifikasi tidak dikenal: {kind_arg}")),
     };
     unsafe {
@@ -172,10 +182,13 @@ pub fn show(kind_arg: &str, body: &str) -> Result<(), String> {
             null(),
         );
         if hwnd.is_null() {
-            return Err(format!("CreateWindowEx gagal: {}", std::io::Error::last_os_error()));
+            return Err(format!(
+                "CreateWindowEx gagal: {}",
+                std::io::Error::last_os_error()
+            ));
         }
         let (icon, flags) = match kind {
-            Kind::Down => (IDI_WARNING, NIIF_WARNING),
+            Kind::Down | Kind::Unstable => (IDI_WARNING, NIIF_WARNING),
             Kind::Up => (IDI_INFORMATION, NIIF_INFO),
         };
         let mut nid = NOTIFYICONDATAW {

@@ -28,7 +28,11 @@ pub struct History {
 }
 
 fn cause_of(msg: &str) -> Cause {
-    if msg.contains("modem/ISP") { Cause::Upstream } else { Cause::Local }
+    if msg.contains("modem/ISP") {
+        Cause::Upstream
+    } else {
+        Cause::Local
+    }
 }
 
 /// Kebalikan `format_duration`: "1 mnt 34 dtk" → 94.
@@ -52,7 +56,13 @@ fn parse_duration(s: &str) -> Option<u64> {
 /// "Internet kembali setelah 1 mnt 34 dtk (5 cek gagal, 1 restart adapter)" → (94, 1)
 fn parse_recovery(rest: &str) -> Option<(u64, u32)> {
     let (dur, tail) = rest.split_once(" (")?;
-    let restarts = tail.split(", ").nth(1)?.split_whitespace().next()?.parse().ok()?;
+    let restarts = tail
+        .split(", ")
+        .nth(1)?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
     Some((parse_duration(dur)?, restarts))
 }
 
@@ -62,7 +72,9 @@ pub fn parse(lines: impl IntoIterator<Item = impl AsRef<str>>, since: &str) -> H
     let mut open: Option<(String, Cause)> = None;
     for line in lines {
         let line = line.as_ref();
-        let (Some(ts), Some(msg)) = (line.get(..19), line.get(21..)) else { continue };
+        let (Some(ts), Some(msg)) = (line.get(..19), line.get(21..)) else {
+            continue;
+        };
         if let Some(rest) = msg.strip_prefix("Internet putus: ") {
             open = Some((ts.to_string(), cause_of(rest)));
         } else if let Some(rest) = msg.strip_prefix("Internet kembali setelah ") {
@@ -70,7 +82,12 @@ pub fn parse(lines: impl IntoIterator<Item = impl AsRef<str>>, since: &str) -> H
             if let Some((secs, restarts)) = parse_recovery(rest)
                 && ts >= since
             {
-                h.outages.push(Outage { ended: ts.to_string(), secs, cause, restarts });
+                h.outages.push(Outage {
+                    ended: ts.to_string(),
+                    secs,
+                    cause,
+                    restarts,
+                });
             }
         } else if msg.starts_with("Watchdog mulai")
             || msg.starts_with("Watchdog berhenti")
@@ -112,7 +129,11 @@ pub fn print(h: &History, days: u32) {
     let restarted = h.outages.iter().filter(|o| o.restarts > 0).count();
     println!("  Restart : {restarted} gangguan perlu restart adapter");
     if let Some(last) = h.outages.last() {
-        println!("  Terakhir: pulih {}, setelah putus {}", last.ended, dur(last.secs));
+        println!(
+            "  Terakhir: pulih {}, setelah putus {}",
+            last.ended,
+            dur(last.secs)
+        );
     }
 }
 
@@ -136,7 +157,15 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let mp = (5 * doy + 2) / 153;
     let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { yoe + era * 400 + 1 } else { yoe + era * 400 }, m, d)
+    (
+        if m <= 2 {
+            yoe + era * 400 + 1
+        } else {
+            yoe + era * 400
+        },
+        m,
+        d,
+    )
 }
 
 /// Timestamp log `days` hari sebelum `now` (format yang sama, jadi bisa dibandingkan sebagai teks).
@@ -172,8 +201,18 @@ mod tests {
         assert_eq!(
             h.outages,
             vec![
-                Outage { ended: "2026-12-20 10:01:34".into(), secs: 94, cause: Cause::Local, restarts: 1 },
-                Outage { ended: "2026-12-21 11:20:00".into(), secs: 1200, cause: Cause::Upstream, restarts: 0 },
+                Outage {
+                    ended: "2026-12-20 10:01:34".into(),
+                    secs: 94,
+                    cause: Cause::Local,
+                    restarts: 1
+                },
+                Outage {
+                    ended: "2026-12-21 11:20:00".into(),
+                    secs: 1200,
+                    cause: Cause::Upstream,
+                    restarts: 0
+                },
             ]
         );
         assert_eq!(h.ongoing_since.as_deref(), Some("2026-12-22 09:00:00"));
@@ -198,9 +237,21 @@ mod tests {
 
     #[test]
     fn date_arithmetic() {
-        assert_eq!(days_before("2026-12-22 13:04:31", 7).unwrap(), "2026-12-15 13:04:31");
-        assert_eq!(days_before("2026-03-02 00:00:00", 7).unwrap(), "2026-02-23 00:00:00");
-        assert_eq!(days_before("2024-03-01 00:00:00", 1).unwrap(), "2024-02-29 00:00:00");
-        assert_eq!(days_before("2027-01-03 05:00:00", 7).unwrap(), "2026-12-27 05:00:00");
+        assert_eq!(
+            days_before("2026-12-22 13:04:31", 7).unwrap(),
+            "2026-12-15 13:04:31"
+        );
+        assert_eq!(
+            days_before("2026-03-02 00:00:00", 7).unwrap(),
+            "2026-02-23 00:00:00"
+        );
+        assert_eq!(
+            days_before("2024-03-01 00:00:00", 1).unwrap(),
+            "2024-02-29 00:00:00"
+        );
+        assert_eq!(
+            days_before("2027-01-03 05:00:00", 7).unwrap(),
+            "2026-12-27 05:00:00"
+        );
     }
 }

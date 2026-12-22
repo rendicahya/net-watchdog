@@ -45,7 +45,11 @@ impl std::fmt::Debug for Adapter {
             self.alias,
             self.index,
             self.kind,
-            if self.connected { "terhubung" } else { "tidak terhubung" }
+            if self.connected {
+                "terhubung"
+            } else {
+                "tidak terhubung"
+            }
         )
     }
 }
@@ -76,7 +80,11 @@ pub fn physical_adapters() -> Vec<Adapter> {
             let hardware = flags & 0b0001 != 0;
             let filter = flags & 0b0010 != 0;
             let connector = flags & 0b0100 != 0;
-            if !hardware || filter || !connector || r.PhysicalMediumType == NDIS_PHYSICAL_MEDIUM_BLUETOOTH {
+            if !hardware
+                || filter
+                || !connector
+                || r.PhysicalMediumType == NDIS_PHYSICAL_MEDIUM_BLUETOOTH
+            {
                 continue;
             }
             out.push(Adapter {
@@ -155,7 +163,14 @@ pub fn arp_reachable(ip: Ipv4Addr) -> bool {
     let mut mac = [0u8; 8];
     let mut len = mac.len() as u32;
     // SAFETY: buffer MAC 8 byte sesuai `len`.
-    let rc = unsafe { SendARP(u32::from_ne_bytes(ip.octets()), 0, mac.as_mut_ptr() as *mut _, &mut len) };
+    let rc = unsafe {
+        SendARP(
+            u32::from_ne_bytes(ip.octets()),
+            0,
+            mac.as_mut_ptr() as *mut _,
+            &mut len,
+        )
+    };
     rc == 0 && len > 0
 }
 
@@ -197,7 +212,10 @@ fn classify_http(resp: &str, expect: &str) -> HttpResult {
     if !resp.starts_with("HTTP/") {
         return HttpResult::Failed;
     }
-    let status_ok = resp.lines().next().is_some_and(|l| l.split_whitespace().nth(1) == Some("200"));
+    let status_ok = resp
+        .lines()
+        .next()
+        .is_some_and(|l| l.split_whitespace().nth(1) == Some("200"));
     let body = resp.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
     if status_ok && body.contains(expect) {
         HttpResult::Ok
@@ -215,9 +233,15 @@ mod tests {
         let ok = "HTTP/1.1 200 OK\r\nContent-Length: 22\r\n\r\nMicrosoft Connect Test";
         assert_eq!(classify_http(ok, "Microsoft Connect Test"), HttpResult::Ok);
         let portal = "HTTP/1.1 302 Found\r\nLocation: http://login.portal/\r\n\r\n";
-        assert_eq!(classify_http(portal, "Microsoft Connect Test"), HttpResult::Unexpected);
+        assert_eq!(
+            classify_http(portal, "Microsoft Connect Test"),
+            HttpResult::Unexpected
+        );
         let other = "HTTP/1.1 200 OK\r\n\r\n<html>Login</html>";
-        assert_eq!(classify_http(other, "Microsoft Connect Test"), HttpResult::Unexpected);
+        assert_eq!(
+            classify_http(other, "Microsoft Connect Test"),
+            HttpResult::Unexpected
+        );
         assert_eq!(classify_http("", "x"), HttpResult::Failed);
     }
 

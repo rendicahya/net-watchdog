@@ -42,7 +42,10 @@ pub struct Recovery {
 
 impl Recovery {
     pub fn new(dry_run: bool) -> Self {
-        Self { dry_run, last_wifi_profile: HashMap::new() }
+        Self {
+            dry_run,
+            last_wifi_profile: HashMap::new(),
+        }
     }
 
     /// Dipanggil saat online: ingat profil Wi-Fi yang sedang dipakai.
@@ -72,7 +75,10 @@ impl Recovery {
                     if ren == 0 {
                         logln!("  renew DHCP {}: OK", a.alias);
                     } else {
-                        logln!("  renew DHCP {}: gagal (release={rel}, renew={ren})", a.alias);
+                        logln!(
+                            "  renew DHCP {}: gagal (release={rel}, renew={ren})",
+                            a.alias
+                        );
                     }
                 }
                 None => logln!("  renew DHCP {}: interface tidak ditemukan", a.alias),
@@ -112,7 +118,14 @@ impl Recovery {
         for n in &names {
             let ok = enable_with_retry(n);
             all_ok &= ok;
-            logln!("  restart {n}: {}", if ok { "OK" } else { "GAGAL mengaktifkan kembali" });
+            logln!(
+                "  restart {n}: {}",
+                if ok {
+                    "OK"
+                } else {
+                    "GAGAL mengaktifkan kembali"
+                }
+            );
         }
         if all_ok {
             let _ = std::fs::remove_file(&pending);
@@ -144,7 +157,10 @@ impl Recovery {
                 .cloned()
                 .or_else(|| wlan.profiles(&i.guid).into_iter().next());
             let Some(profile) = profile else {
-                logln!("  reconnect Wi-Fi {}: tidak ada profil tersimpan", i.description);
+                logln!(
+                    "  reconnect Wi-Fi {}: tidak ada profil tersimpan",
+                    i.description
+                );
                 continue;
             };
             if self.dry_run {
@@ -160,9 +176,14 @@ impl Recovery {
 }
 
 fn set_adapter_enabled(alias: &str, enabled: bool) -> bool {
-    let Some(name) = netsh_quote(alias) else { return false };
+    let Some(name) = netsh_quote(alias) else {
+        return false;
+    };
     let state = if enabled { "enabled" } else { "disabled" };
-    run_quiet("netsh", &format!("interface set interface name={name} admin={state}"))
+    run_quiet(
+        "netsh",
+        &format!("interface set interface name={name} admin={state}"),
+    )
 }
 
 fn enable_with_retry(alias: &str) -> bool {
@@ -178,12 +199,17 @@ fn enable_with_retry(alias: &str) -> bool {
 /// Aktifkan kembali adapter yang tercatat di `pending-enable.txt` (sisa restart yang terputus).
 pub fn restore_pending_adapters() {
     let path = config::pending_enable_path();
-    let Ok(text) = std::fs::read_to_string(&path) else { return };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return;
+    };
     let mut all_ok = true;
     for name in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
         let ok = enable_with_retry(name);
         all_ok &= ok;
-        logln!("Memulihkan adapter {name} dari restart yang terputus: {}", if ok { "OK" } else { "gagal" });
+        logln!(
+            "Memulihkan adapter {name} dari restart yang terputus: {}",
+            if ok { "OK" } else { "gagal" }
+        );
     }
     if all_ok {
         let _ = std::fs::remove_file(&path);

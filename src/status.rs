@@ -32,19 +32,26 @@ pub fn status() {
 }
 
 fn print_service() {
-    let svc = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
-        .and_then(|m| {
-            m.open_service(SERVICE_NAME, ServiceAccess::QUERY_STATUS | ServiceAccess::QUERY_CONFIG)
+    let svc =
+        ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT).and_then(|m| {
+            m.open_service(
+                SERVICE_NAME,
+                ServiceAccess::QUERY_STATUS | ServiceAccess::QUERY_CONFIG,
+            )
         });
     let Ok(svc) = svc else {
-        println!("Service : tidak terpasang (jalankan `net-watchdog install` sebagai Administrator)");
+        println!(
+            "Service : tidak terpasang (jalankan `net-watchdog install` sebagai Administrator)"
+        );
         return;
     };
     let state = match svc.query_status() {
         Ok(s) => {
             let name = state_name(s.current_state);
             match s.process_id {
-                Some(pid) if s.current_state == ServiceState::Running => format!("{name} (PID {pid})"),
+                Some(pid) if s.current_state == ServiceState::Running => {
+                    format!("{name} (PID {pid})")
+                }
                 _ => name.to_string(),
             }
         }
@@ -80,7 +87,9 @@ fn print_summary(log: &Path) {
     let read = |p: &Path| std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
     let old = read(&log.with_extension("log.old")).unwrap_or_default();
     let Ok(cur) = read(log) else { return };
-    let Some(since) = summary::days_before(&crate::log::timestamp(), SUMMARY_DAYS) else { return };
+    let Some(since) = summary::days_before(&crate::log::timestamp(), SUMMARY_DAYS) else {
+        return;
+    };
     let history = summary::parse(old.lines().chain(cur.lines()), &since);
     summary::print(&history, SUMMARY_DAYS);
 }
@@ -93,7 +102,10 @@ fn tail(path: &Path, n: usize) -> Option<Vec<String>> {
 
 fn last_lines(text: &str, n: usize) -> Vec<String> {
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-    lines[lines.len().saturating_sub(n)..].iter().map(|l| l.to_string()).collect()
+    lines[lines.len().saturating_sub(n)..]
+        .iter()
+        .map(|l| l.to_string())
+        .collect()
 }
 
 #[cfg(test)]
