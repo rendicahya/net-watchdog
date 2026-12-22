@@ -97,19 +97,13 @@ pub fn install() -> Res<()> {
         std::fs::write(&cfg_path, config::DEFAULT_CONFIG_TOML)?;
         println!("Config  : {} (baru)", cfg_path.display());
     } else {
-        let note = match std::fs::read_to_string(&cfg_path)
-            .ok()
-            .and_then(|t| config::upgrade(&t))
-        {
+        let note = match std::fs::read_to_string(&cfg_path).ok().and_then(|t| config::upgrade(&t)) {
             Some((text, added)) => {
                 std::fs::write(&cfg_path, text)?;
                 if added.is_empty() {
                     " (komentar diperbarui)".to_string()
                 } else {
-                    format!(
-                        " (opsi baru ditambahkan sebagai komentar: {})",
-                        added.join(", ")
-                    )
+                    format!(" (opsi baru ditambahkan sebagai komentar: {})", added.join(", "))
                 }
             }
             None => String::new(),
@@ -146,18 +140,9 @@ pub fn install() -> Res<()> {
         reboot_msg: None,
         command: None,
         actions: Some(vec![
-            ServiceAction {
-                action_type: ServiceActionType::Restart,
-                delay: Duration::from_secs(10),
-            },
-            ServiceAction {
-                action_type: ServiceActionType::Restart,
-                delay: Duration::from_secs(30),
-            },
-            ServiceAction {
-                action_type: ServiceActionType::Restart,
-                delay: Duration::from_secs(60),
-            },
+            ServiceAction { action_type: ServiceActionType::Restart, delay: Duration::from_secs(10) },
+            ServiceAction { action_type: ServiceActionType::Restart, delay: Duration::from_secs(30) },
+            ServiceAction { action_type: ServiceActionType::Restart, delay: Duration::from_secs(60) },
         ]),
     })?;
     svc.set_failure_actions_on_non_crash_failures(true)?;
@@ -208,11 +193,7 @@ fn tune_system() {
     );
     println!(
         "Hemat daya adapter dimatikan: {}",
-        if ok {
-            "OK (berlaku setelah adapter/PC restart)"
-        } else {
-            "gagal (diabaikan)"
-        }
+        if ok { "OK (berlaku setelah adapter/PC restart)" } else { "gagal (diabaikan)" }
     );
 
     let Some(wlan) = Wlan::open() else { return };
@@ -220,10 +201,7 @@ fn tune_system() {
     for i in wlan.interfaces() {
         for p in wlan.profiles(&i.guid) {
             if let Some(name) = netsh_quote(&p)
-                && run_quiet(
-                    "netsh",
-                    &format!("wlan set profileparameter name={name} connectionmode=auto"),
-                )
+                && run_quiet("netsh", &format!("wlan set profileparameter name={name} connectionmode=auto"))
             {
                 count += 1;
             }
@@ -252,10 +230,7 @@ pub fn uninstall() -> Res<()> {
         let _ = std::fs::remove_dir(config::install_dir());
         println!("Program dihapus dari {}", config::install_dir().display());
     } else if exe.exists() {
-        println!(
-            "Hapus manual folder {} setelah program ini selesai.",
-            config::install_dir().display()
-        );
+        println!("Hapus manual folder {} setelah program ini selesai.", config::install_dir().display());
     }
     println!("Config & log dibiarkan di {}", config::data_dir().display());
     Ok(())

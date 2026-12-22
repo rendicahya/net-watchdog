@@ -5,7 +5,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use windows_service::service::{
-    ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType,
+    ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus,
+    ServiceType,
 };
 use windows_service::service_control_handler::{
     self, ServiceControlHandlerResult, ServiceStatusHandle,
@@ -30,11 +31,7 @@ fn status(state: ServiceState, accept: ServiceControlAccept) -> ServiceStatus {
         controls_accepted: accept,
         exit_code: ServiceExitCode::Win32(0),
         checkpoint: 0,
-        wait_hint: Duration::from_secs(if state == ServiceState::StopPending {
-            60
-        } else {
-            0
-        }),
+        wait_hint: Duration::from_secs(if state == ServiceState::StopPending { 60 } else { 0 }),
         process_id: None,
     }
 }
@@ -50,10 +47,7 @@ fn service_main(_args: Vec<OsString>) {
     let handler = move |control| match control {
         ServiceControl::Stop | ServiceControl::Shutdown => {
             if let Some(h) = handler_status.get() {
-                let _ = h.set_service_status(status(
-                    ServiceState::StopPending,
-                    ServiceControlAccept::empty(),
-                ));
+                let _ = h.set_service_status(status(ServiceState::StopPending, ServiceControlAccept::empty()));
             }
             let _ = tx.send(Wake::Stop);
             ServiceControlHandlerResult::NoError

@@ -51,10 +51,7 @@ pub fn write(msg: &str) {
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(f, "{line}");
     }
-    if fs::metadata(path)
-        .map(|m| m.len() > MAX_LOG_BYTES)
-        .unwrap_or(false)
-    {
+    if fs::metadata(path).map(|m| m.len() > MAX_LOG_BYTES).unwrap_or(false) {
         let old = path.with_extension("log.old");
         let _ = fs::remove_file(&old);
         let _ = fs::rename(path, &old);

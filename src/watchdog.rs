@@ -38,13 +38,9 @@ impl Status {
         match self {
             Status::Online => "online".into(),
             Status::OnlineHttpOnly => "online (ping diblokir, HTTP OK)".into(),
-            Status::Captive => {
-                "respons HTTP tidak sesuai, kemungkinan captive portal/login hotspot".into()
-            }
+            Status::Captive => "respons HTTP tidak sesuai, kemungkinan captive portal/login hotspot".into(),
             Status::UpstreamDown { gateway } => {
-                format!(
-                    "gateway {gateway} merespons tapi internet tidak; kemungkinan gangguan modem/ISP"
-                )
+                format!("gateway {gateway} merespons tapi internet tidak; kemungkinan gangguan modem/ISP")
             }
             Status::LocalDown { reason } => reason.clone(),
         }
@@ -56,11 +52,7 @@ impl Status {
 }
 
 pub fn probe(cfg: &Config, adapters: &[Adapter]) -> Status {
-    if cfg
-        .ping_targets
-        .iter()
-        .any(|&t| net::ping(t, cfg.ping_timeout_ms))
-    {
+    if cfg.ping_targets.iter().any(|&t| net::ping(t, cfg.ping_timeout_ms)) {
         return Status::Online;
     }
     if cfg.http_check {
@@ -71,11 +63,7 @@ pub fn probe(cfg: &Config, adapters: &[Adapter]) -> Status {
             HttpResult::Failed => {}
         }
     }
-    let connected: Vec<u32> = adapters
-        .iter()
-        .filter(|a| a.connected)
-        .map(|a| a.index)
-        .collect();
+    let connected: Vec<u32> = adapters.iter().filter(|a| a.connected).map(|a| a.index).collect();
     if connected.is_empty() {
         return Status::LocalDown {
             reason: "tidak ada adapter Ethernet/Wi-Fi yang terhubung".into(),
@@ -95,11 +83,7 @@ pub fn probe(cfg: &Config, adapters: &[Adapter]) -> Status {
         None => Status::LocalDown {
             reason: format!(
                 "gateway {} tidak merespons",
-                gateways
-                    .iter()
-                    .map(|g| g.to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                gateways.iter().map(|g| g.to_string()).collect::<Vec<_>>().join(", ")
             ),
         },
     }
@@ -217,10 +201,7 @@ impl Signals {
     }
 
     fn wait_until(&self, t: Instant) -> Woke {
-        match self
-            .rx
-            .recv_timeout(t.saturating_duration_since(Instant::now()))
-        {
+        match self.rx.recv_timeout(t.saturating_duration_since(Instant::now())) {
             Ok(Wake::Stop) => Woke::Stop,
             Ok(Wake::NetChange) => Woke::Net,
             Err(RecvTimeoutError::Timeout) => Woke::Timeout,
@@ -396,13 +377,7 @@ impl Monitor {
         Some((now + NET_SETTLE).max(earliest))
     }
 
-    pub fn check(
-        &mut self,
-        cfg: &Config,
-        now: Instant,
-        status: Status,
-        wifi_down: bool,
-    ) -> Vec<Effect> {
+    pub fn check(&mut self, cfg: &Config, now: Instant, status: Status, wifi_down: bool) -> Vec<Effect> {
         let mut fx = Vec::new();
         let log = |fx: &mut Vec<Effect>, s: String| fx.push(Effect::Log(s));
         self.last_check = Some(now);
@@ -422,10 +397,7 @@ impl Monitor {
                     ),
                 );
                 if o.notified && cfg.notify {
-                    fx.push(Effect::Notify(
-                        Kind::Up,
-                        format!("Koneksi pulih setelah {took}."),
-                    ));
+                    fx.push(Effect::Notify(Kind::Up, format!("Koneksi pulih setelah {took}.")));
                 }
                 self.flap.last_end = Some(now);
             }
@@ -438,8 +410,7 @@ impl Monitor {
             if self.flap.calmed(now) {
                 log(
                     &mut fx,
-                    "Koneksi stabil kembali; notifikasi dan cek saat jaringan berubah aktif lagi"
-                        .into(),
+                    "Koneksi stabil kembali; notifikasi dan cek saat jaringan berubah aktif lagi".into(),
                 );
             }
             self.planner.reset();
@@ -448,10 +419,7 @@ impl Monitor {
             if self.last_status.as_ref() != Some(&status) {
                 log(
                     &mut fx,
-                    format!(
-                        "Internet terbatas: {} — tidak ada tindakan",
-                        status.describe()
-                    ),
+                    format!("Internet terbatas: {} — tidak ada tindakan", status.describe()),
                 );
             }
             self.planner.reset();
@@ -573,11 +541,7 @@ pub fn run(mut file: ConfigFile, dry_run: bool, stop: Signals, origin: Origin) {
                 "Config dimuat ulang — interval {} dtk, target {:?}, restart adapter {}, notifikasi {}",
                 new.interval().as_secs(),
                 new.ping_targets,
-                if new.restart_adapters {
-                    "aktif"
-                } else {
-                    "nonaktif"
-                },
+                if new.restart_adapters { "aktif" } else { "nonaktif" },
                 if new.notify { "aktif" } else { "nonaktif" }
             );
             monitor.update_config(&new);
@@ -823,22 +787,13 @@ mod tests {
     #[test]
     fn quick_wifi_reconnect_only_when_local_and_enabled() {
         let mut s = Sim::new(cfg());
-        assert!(!has(
-            &s.check_wifi(0, upstream(), true),
-            &Effect::QuickWifiReconnect
-        ));
-        assert!(!has(
-            &s.check_wifi(5, local(), false),
-            &Effect::QuickWifiReconnect
-        ));
+        assert!(!has(&s.check_wifi(0, upstream(), true), &Effect::QuickWifiReconnect));
+        assert!(!has(&s.check_wifi(5, local(), false), &Effect::QuickWifiReconnect));
 
         let mut c = cfg();
         c.wifi_quick_reconnect = false;
         let mut s = Sim::new(c);
-        assert!(!has(
-            &s.check_wifi(0, local(), true),
-            &Effect::QuickWifiReconnect
-        ));
+        assert!(!has(&s.check_wifi(0, local(), true), &Effect::QuickWifiReconnect));
     }
 
     #[test]
@@ -854,9 +809,7 @@ mod tests {
         assert!(has(&fx, &Effect::RestartAdapters));
         assert!(has(
             &fx,
-            &Effect::Log(
-                "  restart berikutnya paling cepat dalam 2 mnt 30 dtk jika masih putus".into()
-            )
+            &Effect::Log("  restart berikutnya paling cepat dalam 2 mnt 30 dtk jika masih putus".into())
         ));
     }
 
@@ -864,11 +817,7 @@ mod tests {
     fn upstream_and_captive_never_recover_adapters() {
         let mut s = Sim::new(cfg());
         for t in 0..30 {
-            let status = if t % 2 == 0 {
-                upstream()
-            } else {
-                Status::Captive
-            };
+            let status = if t % 2 == 0 { upstream() } else { Status::Captive };
             let fx = s.check(t * 20, status);
             assert!(
                 !fx.iter()
@@ -971,10 +920,7 @@ mod tests {
 
     #[test]
     fn capitalize_first_letter() {
-        assert_eq!(
-            capitalize("gateway tidak merespons"),
-            "Gateway tidak merespons"
-        );
+        assert_eq!(capitalize("gateway tidak merespons"), "Gateway tidak merespons");
         assert_eq!(capitalize(""), "");
     }
 
@@ -982,9 +928,6 @@ mod tests {
     fn durations() {
         assert_eq!(format_duration(Duration::from_secs(42)), "42 dtk");
         assert_eq!(format_duration(Duration::from_secs(432)), "7 mnt 12 dtk");
-        assert_eq!(
-            format_duration(Duration::from_secs(3 * 3600 + 120)),
-            "3 jam 2 mnt"
-        );
+        assert_eq!(format_duration(Duration::from_secs(3 * 3600 + 120)), "3 jam 2 mnt");
     }
 }

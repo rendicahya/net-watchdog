@@ -122,10 +122,7 @@ impl ConfigFile {
         match Config::read(&self.path) {
             Ok(cfg) => Some(cfg),
             Err(e) => {
-                logln!(
-                    "Config {} tidak valid, tetap pakai config sebelumnya: {e}",
-                    self.path.display()
-                );
+                logln!("Config {} tidak valid, tetap pakai config sebelumnya: {e}", self.path.display());
                 None
             }
         }
@@ -202,11 +199,7 @@ fn option_key(line: &str) -> Option<&str> {
 /// jadi nilainya tetap default) dan memperbarui komentar usang. Nilai pengguna tidak disentuh.
 /// Mengembalikan isi baru dan nama opsi yang ditambahkan, atau `None` bila tidak ada perubahan.
 pub fn upgrade(existing: &str) -> Option<(String, Vec<String>)> {
-    let nl = if existing.contains("\r\n") {
-        "\r\n"
-    } else {
-        "\n"
-    };
+    let nl = if existing.contains("\r\n") { "\r\n" } else { "\n" };
     let known: Vec<&str> = existing.lines().filter_map(option_key).collect();
 
     let mut added = Vec::new();
@@ -239,10 +232,7 @@ pub fn upgrade(existing: &str) -> Option<(String, Vec<String>)> {
             text.push_str(nl);
         }
         text.push_str(nl);
-        text.push_str(&format!(
-            "# --- Opsi baru di v{} ---",
-            env!("CARGO_PKG_VERSION")
-        ));
+        text.push_str(&format!("# --- Opsi baru di v{} ---", env!("CARGO_PKG_VERSION")));
         text.push_str(nl);
         for l in block.iter().skip_while(|l| l.is_empty()) {
             text.push_str(l);
@@ -312,10 +302,7 @@ mod tests {
         assert!(text.contains("interval_secs = 30\r\n"));
         assert!(text.contains("# Notifikasi Windows saat internet putus (setelah 2 cek gagal) dan saat pulih.\r\n# notify = true\r\n"));
         assert!(!text.contains("sc stop"));
-        assert!(
-            !text.replace("\r\n", "").contains('\n'),
-            "line endings preserved"
-        );
+        assert!(!text.replace("\r\n", "").contains('\n'), "line endings preserved");
         assert_eq!(Config::parse(&text).unwrap().interval_secs, 30);
         // Sekali di-upgrade, tidak berubah lagi.
         assert!(upgrade(&text).is_none());
@@ -343,11 +330,7 @@ mod tests {
         let (text, added) = upgrade(&v040).unwrap();
         assert_eq!(added, vec!["wifi_quick_reconnect"]);
         assert!(text.contains("# Matikan jika Anda sering memutus Wi-Fi dengan sengaja (Disconnect) dan ingin tetap terputus.\n# wifi_quick_reconnect = true\n"));
-        assert!(
-            !Config::parse("wifi_quick_reconnect = false")
-                .unwrap()
-                .wifi_quick_reconnect
-        );
+        assert!(!Config::parse("wifi_quick_reconnect = false").unwrap().wifi_quick_reconnect);
     }
 
     #[test]

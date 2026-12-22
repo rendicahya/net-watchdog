@@ -126,12 +126,7 @@ fn spawn_in_user_session(exe: &str, cmdline: &str) -> std::io::Result<()> {
             null(),
             null(),
             0,
-            CREATE_NO_WINDOW
-                | if have_env {
-                    CREATE_UNICODE_ENVIRONMENT
-                } else {
-                    0
-                },
+            CREATE_NO_WINDOW | if have_env { CREATE_UNICODE_ENVIRONMENT } else { 0 },
             if have_env { env } else { null() },
             null(),
             &si,
@@ -182,10 +177,7 @@ pub fn show(kind_arg: &str, body: &str) -> Result<(), String> {
             null(),
         );
         if hwnd.is_null() {
-            return Err(format!(
-                "CreateWindowEx gagal: {}",
-                std::io::Error::last_os_error()
-            ));
+            return Err(format!("CreateWindowEx gagal: {}", std::io::Error::last_os_error()));
         }
         let (icon, flags) = match kind {
             Kind::Down | Kind::Unstable => (IDI_WARNING, NIIF_WARNING),

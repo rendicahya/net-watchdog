@@ -21,20 +21,12 @@ pub struct NetWatch {
     _ctx: Box<Sender<Wake>>,
 }
 
-unsafe extern "system" fn on_interface(
-    ctx: *const c_void,
-    _: *const MIB_IPINTERFACE_ROW,
-    _: MIB_NOTIFICATION_TYPE,
-) {
+unsafe extern "system" fn on_interface(ctx: *const c_void, _: *const MIB_IPINTERFACE_ROW, _: MIB_NOTIFICATION_TYPE) {
     // SAFETY: ctx adalah Box<Sender<Wake>> milik NetWatch yang masih hidup; Sender bersifat Sync.
     let _ = unsafe { &*(ctx as *const Sender<Wake>) }.send(Wake::NetChange);
 }
 
-unsafe extern "system" fn on_address(
-    ctx: *const c_void,
-    _: *const MIB_UNICASTIPADDRESS_ROW,
-    _: MIB_NOTIFICATION_TYPE,
-) {
+unsafe extern "system" fn on_address(ctx: *const c_void, _: *const MIB_UNICASTIPADDRESS_ROW, _: MIB_NOTIFICATION_TYPE) {
     // SAFETY: sama seperti on_interface.
     let _ = unsafe { &*(ctx as *const Sender<Wake>) }.send(Wake::NetChange);
 }
