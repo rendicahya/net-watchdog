@@ -40,7 +40,7 @@ Pemulihan masalah lokal:
 
 | Kapan | Tindakan |
 |---|---|
-| Segera, jika Wi-Fi terlepas | reconnect Wi-Fi ke jaringan terakhir (adapter yang masih tersambung tidak disentuh) |
+| Segera, jika Wi-Fi terlepas | reconnect Wi-Fi ke jaringan terakhir (adapter yang masih tersambung tidak disentuh; bisa dimatikan dengan `wifi_quick_reconnect = false`) |
 | 2 cek gagal berturut-turut | release/renew DHCP pada adapter fisik yang terhubung, flush DNS, reconnect Wi-Fi |
 | 40 detik kemudian | restart semua adapter Ethernet & Wi-Fi fisik yang aktif, lalu reconnect Wi-Fi |
 | Masih gagal | restart diulang dengan jeda 2½ → 5 → 10 → 15 menit (15 menit seterusnya) |
@@ -55,6 +55,17 @@ Kabel LAN dicabut tapi Wi-Fi tersambung (atau sebaliknya) bukan gangguan: Window
 - Hak Administrator untuk `install`, `uninstall`, dan `run`
 
 ## Instalasi
+
+### Via Scoop
+
+```powershell
+scoop bucket add net-watchdog https://github.com/rendicahya/net-watchdog
+scoop install net-watchdog
+```
+
+Lalu, dari **Terminal / PowerShell sebagai Administrator**, jalankan `net-watchdog install` (lihat di bawah). Setelah `scoop update net-watchdog`, jalankan `net-watchdog install` lagi agar service memakai versi baru. Service berjalan dari salinannya sendiri di `C:\Program Files\NetWatchdog\`, jadi `scoop uninstall` tidak menghapus service; pakai `net-watchdog uninstall` untuk itu.
+
+### Manual
 
 1. Unduh `net-watchdog.exe` dari halaman [Releases](https://github.com/rendicahya/net-watchdog/releases) (atau build dari source, lihat [Build](#build)). Exe belum ditandatangani, jadi Windows SmartScreen mungkin memberi peringatan; checksum SHA-256 disertakan di setiap release.
 2. Buka **Terminal / PowerShell sebagai Administrator**, lalu:
@@ -161,6 +172,7 @@ Semua field di `config.toml` opsional. Field yang tidak diisi memakai nilai defa
 | `first_restart_after_secs` | `40` | Jeda setelah renew sebelum restart adapter pertama |
 | `restart_backoff_secs` | `[150, 300, 600, 900]` | Jeda antar restart berikutnya; nilai terakhir dipakai terus |
 | `restart_adapters` | `true` | `false` = hanya renew DHCP & reconnect Wi-Fi, tanpa restart adapter |
+| `wifi_quick_reconnect` | `true` | Sambung ulang Wi-Fi segera (±5 detik) saat terlepas. Matikan jika Anda sering klik *Disconnect* dengan sengaja dan ingin tetap terputus |
 | `notify` | `true` | Notifikasi Windows saat internet putus (setelah 2 cek gagal berturut-turut, ±5–10 detik) dan saat pulih |
 
 Contoh — cek lebih jarang dan jangan pernah restart adapter:

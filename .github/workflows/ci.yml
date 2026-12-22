@@ -42,6 +42,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          path: repo
+
       - uses: actions/download-artifact@v8
         with:
           name: net-watchdog
@@ -54,3 +59,20 @@ jobs:
           sha256sum net-watchdog.exe > net-watchdog.exe.sha256
           gh release create "$TAG" net-watchdog.exe net-watchdog.exe.sha256 \
             --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes
+
+      - name: Update Scoop manifest
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          hash=$(cut -d' ' -f1 net-watchdog.exe.sha256)
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/net-watchdog.exe"
+          cd repo
+          jq --arg v "${TAG#v}" --arg u "$url" --arg h "$hash" \
+            '.version = $v | .architecture."64bit".url = $u | .architecture."64bit".hash = $h' \
+            bucket/net-watchdog.json > manifest.tmp
+          mv manifest.tmp bucket/net-watchdog.json
+          if git diff --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "scoop: net-watchdog ${TAG#v}"
+          git push origin HEAD:main

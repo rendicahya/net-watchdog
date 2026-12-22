@@ -32,6 +32,8 @@ pub struct Config {
     pub restart_backoff_secs: Vec<u64>,
     /// `false` = hanya renew DHCP & reconnect Wi-Fi, tanpa restart adapter.
     pub restart_adapters: bool,
+    /// Sambung ulang Wi-Fi segera saat terlepas, tanpa menunggu jadwal pemulihan.
+    pub wifi_quick_reconnect: bool,
     /// Notifikasi Windows saat internet putus dan pulih.
     pub notify: bool,
 }
@@ -51,6 +53,7 @@ impl Default for Config {
             first_restart_after_secs: 40,
             restart_backoff_secs: vec![150, 300, 600, 900],
             restart_adapters: true,
+            wifi_quick_reconnect: true,
             notify: true,
         }
     }
@@ -169,6 +172,10 @@ pub const DEFAULT_CONFIG_TOML: &str = r#"# Konfigurasi NetWatchdog. Hapus tanda 
 # first_restart_after_secs = 40      # jeda sebelum restart adapter pertama
 # restart_backoff_secs = [150, 300, 600, 900]
 # restart_adapters = true
+
+# Sambung ulang Wi-Fi segera (±5 detik) saat terlepas, tanpa menunggu jadwal pemulihan.
+# Matikan jika Anda sering memutus Wi-Fi dengan sengaja (Disconnect) dan ingin tetap terputus.
+# wifi_quick_reconnect = true
 
 # Notifikasi Windows saat internet putus (setelah 2 cek gagal) dan saat pulih.
 # notify = true
@@ -309,6 +316,21 @@ mod tests {
         assert!(added.contains(&"interval_secs".to_string()));
         assert!(text.starts_with("notify = false\n\n# --- Opsi baru"));
         assert!(!Config::parse(&text).unwrap().notify);
+    }
+
+    #[test]
+    fn upgrade_adds_wifi_quick_reconnect_with_comment() {
+        let v040 = DEFAULT_CONFIG_TOML.replace(
+            "\n# Sambung ulang Wi-Fi segera (±5 detik) saat terlepas, tanpa menunggu jadwal pemulihan.\n\
+             # Matikan jika Anda sering memutus Wi-Fi dengan sengaja (Disconnect) dan ingin tetap terputus.\n\
+             # wifi_quick_reconnect = true\n",
+            "",
+        );
+        assert_ne!(v040, DEFAULT_CONFIG_TOML);
+        let (text, added) = upgrade(&v040).unwrap();
+        assert_eq!(added, vec!["wifi_quick_reconnect"]);
+        assert!(text.contains("# Matikan jika Anda sering memutus Wi-Fi dengan sengaja (Disconnect) dan ingin tetap terputus.\n# wifi_quick_reconnect = true\n"));
+        assert!(!Config::parse("wifi_quick_reconnect = false").unwrap().wifi_quick_reconnect);
     }
 
     #[test]

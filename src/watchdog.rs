@@ -350,7 +350,11 @@ pub fn run(mut file: ConfigFile, dry_run: bool, stop: Signals, origin: Origin) {
                 // Wi-Fi yang terlepas langsung disambung ulang tanpa menunggu jadwal pemulihan:
                 // tidak mengganggu apa pun (adapter yang tersambung tidak disentuh) dan
                 // biasanya pulih dalam beberapa detik. Langkah berikutnya tetap ikut planner.
-                if matches!(status, Status::LocalDown { .. }) && !o.wifi_retried && wifi_disconnected(&adapters) {
+                if cfg.wifi_quick_reconnect
+                    && matches!(status, Status::LocalDown { .. })
+                    && !o.wifi_retried
+                    && wifi_disconnected(&adapters)
+                {
                     o.wifi_retried = true;
                     logln!("Pemulihan cepat: reconnect Wi-Fi");
                     recovery.reconnect_wifi(&adapters);
