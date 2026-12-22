@@ -1,5 +1,7 @@
 # net-watchdog
 
+[![CI](https://github.com/rendicahya/net-watchdog/actions/workflows/ci.yml/badge.svg)](https://github.com/rendicahya/net-watchdog/actions/workflows/ci.yml)
+
 Windows Service kecil (Rust, satu file `.exe`, tanpa dependensi runtime) yang memantau koneksi internet dan memulihkannya otomatis — setara cabut-pasang kabel LAN atau matikan-nyalakan Wi-Fi, tapi **hanya saat masalahnya memang ada di PC Anda**.
 
 Cocok untuk PC yang sering "nyangkut": ikon jaringan tersambung tapi internet mati sampai adapter di-restart manual.
@@ -49,7 +51,7 @@ Begitu internet kembali, semua hitungan direset dan durasi gangguan dicatat di l
 
 ## Instalasi
 
-1. Build dari source (lihat [Build](#build)) atau unduh `net-watchdog.exe` dari halaman [Releases](https://github.com/rendicahya/net-watchdog/releases) jika tersedia.
+1. Unduh `net-watchdog.exe` dari halaman [Releases](https://github.com/rendicahya/net-watchdog/releases) (atau build dari source, lihat [Build](#build)). Exe belum ditandatangani, jadi Windows SmartScreen mungkin memberi peringatan; checksum SHA-256 disertakan di setiap release.
 2. Buka **Terminal / PowerShell sebagai Administrator**, lalu:
 
    ```powershell
@@ -63,6 +65,7 @@ Begitu internet kembali, semua hitungan direset dan durasi gangguan dicatat di l
 - mendaftarkan dan menjalankan service `NetWatchdog` (start otomatis, berjalan sebagai LocalSystem, restart otomatis jika crash);
 - mematikan fitur hemat daya pada adapter jaringan (sering jadi penyebab adapter "tertidur");
 - menyetel semua profil Wi-Fi ke auto-connect;
+- membatasi folder `C:\ProgramData\NetWatchdog\` agar hanya bisa ditulis SYSTEM & Administrators (service membaca config dari sini);
 - menghapus scheduled task `NetWatchdog` dari versi PowerShell lama, jika ada.
 
 Menjalankan `install` lagi akan memperbarui exe dan service tanpa menghapus config.
@@ -182,9 +185,9 @@ cargo build --release   # hasil: target\release\net-watchdog.exe
 | `src/config.rs` | Config dan lokasi file |
 | `src/log.rs` | Logging dengan rotasi |
 
-## Versi PowerShell lama
+## Migrasi dari versi PowerShell
 
-`net-watchdog.ps1` dan `install.ps1` adalah versi awal berbasis scheduled task PowerShell, disimpan sebagai arsip. Versi Rust menggantikannya sepenuhnya; `net-watchdog install` otomatis menghapus scheduled task lama.
+Versi awal (`net-watchdog.ps1`, scheduled task `NetWatchdog`) sudah digantikan sepenuhnya. `net-watchdog install` otomatis menghentikan dan menghapus scheduled task lama; skripnya masih bisa dilihat di riwayat git (commit `3dddd10`).
 
 ## Lisensi
 

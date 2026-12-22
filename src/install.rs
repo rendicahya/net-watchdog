@@ -85,8 +85,10 @@ pub fn install() -> Res<()> {
     }
     println!("Program : {}", dst.display());
 
-    // 3. Config default.
+    // 3. Folder data hanya bisa ditulis SYSTEM & Administrators (service membacanya sebagai SYSTEM),
+    //    lalu config default.
     std::fs::create_dir_all(config::data_dir())?;
+    secure_data_dir(&config::data_dir())?;
     let cfg_path = config::config_path();
     if !cfg_path.exists() {
         std::fs::write(&cfg_path, config::DEFAULT_CONFIG_TOML)?;
@@ -135,6 +137,34 @@ pub fn install() -> Res<()> {
     svc.start::<&str>(&[])?;
     wait_for_state(&svc, ServiceState::Running)?;
     println!("Service '{SERVICE_NAME}' terpasang dan berjalan.");
+    Ok(())
+}
+
+/// Secara default user biasa boleh membuat file di subfolder `%ProgramData%`. Karena service
+/// (SYSTEM) membaca `config.toml` dan `pending-enable.txt` dari sini, akses tulis dibatasi ke
+/// SYSTEM & Administrators; Users hanya baca (agar log tetap bisa dibaca).
+/// SID dipakai, bukan nama grup, supaya tidak bergantung bahasa Windows.
+fn secure_data_dir(dir: &Path) -> Res<()> {
+    const SYSTEM: &str = "*S-1-5-18";
+    const ADMINS: &str = "*S-1-5-32-544";
+    const USERS: &str = "*S-1-5-32-545";
+    let d = dir.display();
+    let steps = [
+        // Pemilik file yang mungkin sudah dibuat user lain diambil alih.
+        format!("\"{d}\" /setowner {ADMINS} /T /C /Q"),
+        // Isi folder kembali mewarisi izin folder (hapus ACE eksplisit).
+        format!("\"{d}\\*\" /reset /T /C /Q"),
+        format!(
+            "\"{d}\" /inheritance:r /grant:r {SYSTEM}:(OI)(CI)F {ADMINS}:(OI)(CI)F {USERS}:(OI)(CI)RX /Q"
+        ),
+    ];
+    for (i, args) in steps.iter().enumerate() {
+        // Langkah /reset gagal bila folder masih kosong; itu wajar.
+        if !run_quiet("icacls", args) && i != 1 {
+            return Err(format!("gagal mengatur izin folder {d} (icacls {args})").into());
+        }
+    }
+    println!("Izin    : {d} hanya bisa ditulis SYSTEM & Administrators");
     Ok(())
 }
 
