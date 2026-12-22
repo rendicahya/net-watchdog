@@ -6,6 +6,7 @@ mod log;
 mod net;
 mod recover;
 mod service;
+mod status;
 mod watchdog;
 mod wifi;
 
@@ -17,10 +18,11 @@ use config::Config;
 const USAGE: &str = "\
 net-watchdog — memulihkan koneksi internet secara otomatis
 
-Pemakaian (jalankan sebagai Administrator):
-  net-watchdog install          pasang & jalankan sebagai Windows Service
-  net-watchdog uninstall        hentikan & hapus service
+Pemakaian:
+  net-watchdog status           status service dan 20 baris log terakhir
   net-watchdog check            cek koneksi sekali dan tampilkan diagnosis
+  net-watchdog install          pasang & jalankan sebagai Windows Service  (Administrator)
+  net-watchdog uninstall        hentikan & hapus service                   (Administrator)
   net-watchdog run [--dry-run]  jalankan di konsol (debug); --dry-run = hanya log, tanpa tindakan
 ";
 
@@ -33,6 +35,10 @@ fn main() -> ExitCode {
         "uninstall" => install::uninstall(),
         "check" => {
             check();
+            Ok(())
+        }
+        "status" => {
+            status::status();
             Ok(())
         }
         "run" => {

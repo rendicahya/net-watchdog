@@ -1,6 +1,6 @@
 [package]
 name = "net-watchdog"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Windows service yang memulihkan koneksi internet (renew DHCP, restart adapter, reconnect Wi-Fi) saat putus"
 license = "MIT"

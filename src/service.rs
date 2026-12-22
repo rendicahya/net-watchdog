@@ -1,14 +1,16 @@
 //! Integrasi Windows Service (dijalankan SCM dengan argumen `service`).
 
 use std::ffi::OsString;
-use std::sync::mpsc;
+use std::sync::{Arc, OnceLock, mpsc};
 use std::time::Duration;
 
 use windows_service::service::{
     ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus,
     ServiceType,
 };
-use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
+use windows_service::service_control_handler::{
+    self, ServiceControlHandlerResult, ServiceStatusHandle,
+};
 use windows_service::{define_windows_service, service_dispatcher};
 
 use crate::config::{self, Config, SERVICE_NAME};
@@ -36,8 +38,15 @@ fn status(state: ServiceState, accept: ServiceControlAccept) -> ServiceStatus {
 fn service_main(_args: Vec<OsString>) {
     crate::log::init(Some(config::log_path()), false);
     let (tx, rx) = mpsc::channel();
+    // Handler perlu handle status untuk segera melapor StopPending: restart adapter yang sedang
+    // berjalan tidak diinterupsi (bisa ~20 dtk), dan tanpa laporan ini SCM menganggap service hang.
+    let status_handle: Arc<OnceLock<ServiceStatusHandle>> = Arc::default();
+    let handler_status = Arc::clone(&status_handle);
     let handler = move |control| match control {
         ServiceControl::Stop | ServiceControl::Shutdown => {
+            if let Some(h) = handler_status.get() {
+                let _ = h.set_service_status(status(ServiceState::StopPending, ServiceControlAccept::empty()));
+            }
             let _ = tx.send(());
             ServiceControlHandlerResult::NoError
         }
@@ -51,6 +60,7 @@ fn service_main(_args: Vec<OsString>) {
             return;
         }
     };
+    let _ = status_handle.set(handle);
     let _ = handle.set_service_status(status(
         ServiceState::Running,
         ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN,

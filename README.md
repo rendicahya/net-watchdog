@@ -81,11 +81,14 @@ Service dan exe dihapus; config dan log di `C:\ProgramData\NetWatchdog\` dibiark
 ## Pemakaian
 
 ```
-net-watchdog install          pasang & jalankan sebagai Windows Service
-net-watchdog uninstall        hentikan & hapus service
+net-watchdog status           status service dan 20 baris log terakhir
 net-watchdog check            cek koneksi sekali dan tampilkan diagnosis
+net-watchdog install          pasang & jalankan sebagai Windows Service  (Administrator)
+net-watchdog uninstall        hentikan & hapus service                   (Administrator)
 net-watchdog run [--dry-run]  jalankan di konsol (debug); --dry-run = hanya log, tanpa tindakan
 ```
+
+Setelah terpasang, `net-watchdog` bisa dipanggil dari folder program, misalnya `& "C:\Program Files\NetWatchdog\net-watchdog.exe" status`. `status` dan `check` tidak butuh Administrator.
 
 `check` aman dijalankan kapan saja (tidak mengubah apa pun) dan berguna untuk melihat apa yang "dilihat" watchdog:
 
@@ -176,6 +179,7 @@ cargo build --release   # hasil: target\release\net-watchdog.exe
 | File | Isi |
 |---|---|
 | `src/main.rs` | CLI |
+| `src/status.rs` | Perintah `status` |
 | `src/watchdog.rs` | Loop utama, diagnosis, dan state machine pemulihan |
 | `src/net.rs` | Daftar adapter, gateway, ping ICMP, cek HTTP (Win32 IP Helper) |
 | `src/wifi.rs` | Native Wi-Fi API (profil, status, connect) |
