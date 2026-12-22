@@ -15,6 +15,8 @@ Cocok untuk PC yang sering "nyangkut": ikon jaringan tersambung tapi internet ma
 - **Aman**: jika proses berhenti saat adapter sedang dimatikan (crash, listrik padam), adapter dinyalakan kembali saat service mulai lagi.
 - **Reconnect Wi-Fi ke jaringan terakhir yang dipakai**, bukan sekadar profil pertama di daftar.
 - **Sadar sleep/hibernate**: jeda karena PC tidur tidak dihitung sebagai gangguan.
+- **Notifikasi Windows** saat internet putus dan saat pulih kembali (bisa dimatikan).
+- **Config dibaca ulang otomatis**: ubah `config.toml`, tidak perlu restart service.
 - Log dengan format waktu tetap (`2026-12-22 08:15:42`), rotasi otomatis 1 MB.
 - Berjalan sebagai Windows Service (otomatis start saat boot, restart sendiri jika crash).
 
@@ -145,6 +147,7 @@ Semua field di `config.toml` opsional. Field yang tidak diisi memakai nilai defa
 | `first_restart_after_secs` | `40` | Jeda setelah renew sebelum restart adapter pertama |
 | `restart_backoff_secs` | `[150, 300, 600, 900]` | Jeda antar restart berikutnya; nilai terakhir dipakai terus |
 | `restart_adapters` | `true` | `false` = hanya renew DHCP & reconnect Wi-Fi, tanpa restart adapter |
+| `notify` | `true` | Notifikasi Windows saat internet putus (setelah 2 cek gagal berturut-turut) dan saat pulih |
 
 Contoh — cek lebih jarang dan jangan pernah restart adapter:
 
@@ -153,11 +156,7 @@ interval_secs = 30
 restart_adapters = false
 ```
 
-Setelah mengubah config, restart service (sebagai Administrator):
-
-```powershell
-Restart-Service NetWatchdog
-```
+Perubahan config dibaca otomatis pada pengecekan berikutnya (paling lama satu interval), tanpa restart service; log mencatat `Config dimuat ulang`. Jika config baru tidak valid, kesalahannya dicatat di log dan config yang sedang berjalan tetap dipakai. Progres pemulihan yang sedang berjalan tidak direset.
 
 ## Build
 
@@ -184,6 +183,7 @@ cargo build --release   # hasil: target\release\net-watchdog.exe
 | `src/net.rs` | Daftar adapter, gateway, ping ICMP, cek HTTP (Win32 IP Helper) |
 | `src/wifi.rs` | Native Wi-Fi API (profil, status, connect) |
 | `src/recover.rs` | Renew DHCP, restart adapter, reconnect Wi-Fi |
+| `src/notify.rs` | Notifikasi Windows (dimunculkan di session pengguna yang login) |
 | `src/service.rs` | Integrasi Windows Service |
 | `src/install.rs` | Install/uninstall service |
 | `src/config.rs` | Config dan lokasi file |

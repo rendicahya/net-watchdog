@@ -2,7 +2,7 @@
 
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 
@@ -32,6 +32,8 @@ pub struct Config {
     pub restart_backoff_secs: Vec<u64>,
     /// `false` = hanya renew DHCP & reconnect Wi-Fi, tanpa restart adapter.
     pub restart_adapters: bool,
+    /// Notifikasi Windows saat internet putus dan pulih.
+    pub notify: bool,
 }
 
 impl Default for Config {
@@ -49,6 +51,7 @@ impl Default for Config {
             first_restart_after_secs: 40,
             restart_backoff_secs: vec![150, 300, 600, 900],
             restart_adapters: true,
+            notify: true,
         }
     }
 }
@@ -67,16 +70,58 @@ impl Config {
         Ok(cfg)
     }
 
-    pub fn load(path: &Path) -> Self {
+    /// Membaca config; file yang tidak ada berarti semua nilai default.
+    pub fn read(path: &Path) -> Result<Self, String> {
         match std::fs::read_to_string(path) {
-            Ok(text) => match Config::parse(&text) {
-                Ok(cfg) => cfg,
-                Err(e) => {
-                    logln!("Config {} tidak valid, pakai default: {e}", path.display());
-                    Config::default()
-                }
-            },
-            Err(_) => Config::default(),
+            Ok(text) => Config::parse(&text).map_err(|e| e.to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    pub fn load(path: &Path) -> Self {
+        Config::read(path).unwrap_or_else(|e| {
+            logln!("Config {} tidak valid, pakai default: {e}", path.display());
+            Config::default()
+        })
+    }
+}
+
+/// File config yang dipantau: perubahan dibaca ulang tanpa restart service.
+pub struct ConfigFile {
+    path: PathBuf,
+    stamp: Option<(SystemTime, u64)>,
+}
+
+impl ConfigFile {
+    pub fn new(path: PathBuf) -> Self {
+        Self { path, stamp: None }
+    }
+
+    fn current_stamp(&self) -> Option<(SystemTime, u64)> {
+        let m = std::fs::metadata(&self.path).ok()?;
+        Some((m.modified().ok()?, m.len()))
+    }
+
+    pub fn load(&mut self) -> Config {
+        self.stamp = self.current_stamp();
+        Config::load(&self.path)
+    }
+
+    /// Config baru bila file berubah sejak dibaca terakhir. Config yang tidak valid
+    /// dilaporkan dan diabaikan: config yang sedang berjalan tetap dipakai.
+    pub fn reload_if_changed(&mut self) -> Option<Config> {
+        let stamp = self.current_stamp();
+        if stamp == self.stamp {
+            return None;
+        }
+        self.stamp = stamp;
+        match Config::read(&self.path) {
+            Ok(cfg) => Some(cfg),
+            Err(e) => {
+                logln!("Config {} tidak valid, tetap pakai config sebelumnya: {e}", self.path.display());
+                None
+            }
         }
     }
 }
@@ -106,7 +151,7 @@ pub fn pending_enable_path() -> PathBuf {
 }
 
 pub const DEFAULT_CONFIG_TOML: &str = r#"# Konfigurasi NetWatchdog. Hapus tanda # untuk mengubah nilai default.
-# Restart service setelah mengubah file ini:  sc stop NetWatchdog && sc start NetWatchdog
+# Perubahan dibaca otomatis pada pengecekan berikutnya, tanpa restart service.
 
 # interval_secs = 20
 # ping_targets = ["1.1.1.1", "8.8.8.8"]
@@ -124,6 +169,9 @@ pub const DEFAULT_CONFIG_TOML: &str = r#"# Konfigurasi NetWatchdog. Hapus tanda 
 # first_restart_after_secs = 40      # jeda sebelum restart adapter pertama
 # restart_backoff_secs = [150, 300, 600, 900]
 # restart_adapters = true
+
+# Notifikasi Windows saat internet putus (setelah 2 cek gagal) dan saat pulih.
+# notify = true
 "#;
 
 #[cfg(test)]
@@ -148,6 +196,27 @@ mod tests {
     #[test]
     fn unknown_field_rejected() {
         assert!(Config::parse("intervall = 3").is_err());
+    }
+
+    #[test]
+    fn reload_detects_changes_and_keeps_old_on_error() {
+        let dir = std::env::temp_dir().join(format!("nwd-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "interval_secs = 30").unwrap();
+        let mut file = ConfigFile::new(path.clone());
+        assert_eq!(file.load().interval_secs, 30);
+        assert!(file.reload_if_changed().is_none());
+
+        std::fs::write(&path, "interval_secs = 45\n").unwrap();
+        assert_eq!(file.reload_if_changed().unwrap().interval_secs, 45);
+
+        std::fs::write(&path, "intervall = 3\n").unwrap();
+        assert!(file.reload_if_changed().is_none());
+
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(file.reload_if_changed().unwrap().interval_secs, 20);
+        let _ = std::fs::remove_dir(&dir);
     }
 
     #[test]

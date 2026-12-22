@@ -13,8 +13,9 @@ use windows_service::service_control_handler::{
 };
 use windows_service::{define_windows_service, service_dispatcher};
 
-use crate::config::{self, Config, SERVICE_NAME};
+use crate::config::{self, ConfigFile, SERVICE_NAME};
 use crate::logln;
+use crate::notify::Origin;
 use crate::watchdog::{self, Stopper};
 
 define_windows_service!(ffi_service_main, service_main);
@@ -66,8 +67,8 @@ fn service_main(_args: Vec<OsString>) {
         ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN,
     ));
 
-    let cfg = Config::load(&config::config_path());
-    watchdog::run(cfg, false, Stopper(rx));
+    let file = ConfigFile::new(config::config_path());
+    watchdog::run(file, false, Stopper(rx), Origin::Service);
 
     let _ = handle.set_service_status(status(ServiceState::Stopped, ServiceControlAccept::empty()));
 }

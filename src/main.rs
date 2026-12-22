@@ -4,6 +4,7 @@ mod config;
 mod install;
 mod log;
 mod net;
+mod notify;
 mod recover;
 mod service;
 mod status;
@@ -41,6 +42,11 @@ fn main() -> ExitCode {
             status::status();
             Ok(())
         }
+        // Dipanggil oleh watchdog sendiri untuk menampilkan notifikasi di session pengguna.
+        "notify" => match (args.get(1), args.get(2)) {
+            (Some(kind), Some(body)) => notify::show(kind, body).map_err(Into::into),
+            _ => Err("pemakaian: net-watchdog notify <down|up> <pesan>".into()),
+        },
         "run" => {
             let dry_run = args.iter().any(|a| a == "--dry-run");
             run_console(dry_run)
@@ -69,10 +75,10 @@ fn run_console(dry_run: bool) -> Result<(), Box<dyn std::error::Error>> {
     }
     // Mode konsol menulis log ke file yang sama hanya bila bukan dry-run.
     log::init((!dry_run).then(config::log_path), true);
-    let cfg = Config::load(&config::config_path());
+    let file = config::ConfigFile::new(config::config_path());
     // Pengirim disimpan agar channel tidak pernah putus; hentikan dengan Ctrl+C.
     let (_tx, rx) = mpsc::channel();
-    watchdog::run(cfg, dry_run, watchdog::Stopper(rx));
+    watchdog::run(file, dry_run, watchdog::Stopper(rx), notify::Origin::Console);
     Ok(())
 }
 

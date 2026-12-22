@@ -4,9 +4,10 @@ use std::net::Ipv4Addr;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::config::Config;
+use crate::config::{Config, ConfigFile};
 use crate::logln;
 use crate::net::{self, Adapter, HttpResult};
+use crate::notify::{self, Kind, Origin};
 use crate::recover::{self, Recovery};
 
 /// Hasil satu kali pengecekan.
@@ -112,6 +113,15 @@ impl Planner {
         }
     }
 
+    /// Menerapkan config baru tanpa membuang progres pemulihan yang sedang berjalan.
+    pub fn update(&mut self, cfg: &Config) {
+        let fresh = Planner::new(cfg);
+        self.renew_after_fails = fresh.renew_after_fails;
+        self.first_restart_after = fresh.first_restart_after;
+        self.backoff = fresh.backoff;
+        self.restart_enabled = fresh.restart_enabled;
+    }
+
     pub fn reset(&mut self) {
         self.local_fails = 0;
         self.renewed = false;
@@ -163,13 +173,24 @@ pub fn format_duration(d: Duration) -> String {
     }
 }
 
+/// Notifikasi "putus" baru dikirim setelah sekian cek gagal berturut-turut,
+/// agar gangguan sesaat tidak memunculkan dua notifikasi.
+const NOTIFY_AFTER_FAILS: u32 = 2;
+
+fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
 struct Outage {
     since: Instant,
     fails: u32,
     last: Status,
+    notified: bool,
 }
 
-pub fn run(cfg: Config, dry_run: bool, stop: Stopper) {
+pub fn run(mut file: ConfigFile, dry_run: bool, stop: Stopper, origin: Origin) {
+    let mut cfg = file.load();
     logln!(
         "Watchdog mulai (v{}{}) — interval {} dtk, target {:?}",
         env!("CARGO_PKG_VERSION"),
@@ -188,6 +209,18 @@ pub fn run(cfg: Config, dry_run: bool, stop: Stopper) {
     let mut last_check_wall = SystemTime::now();
 
     loop {
+        if let Some(new) = file.reload_if_changed() {
+            logln!(
+                "Config dimuat ulang — interval {} dtk, target {:?}, restart adapter {}, notifikasi {}",
+                new.interval().as_secs(),
+                new.ping_targets,
+                if new.restart_adapters { "aktif" } else { "nonaktif" },
+                if new.notify { "aktif" } else { "nonaktif" }
+            );
+            planner.update(&new);
+            cfg = new;
+        }
+
         // Deteksi sleep/hibernate: jeda jauh lebih lama dari interval → mulai ulang hitungan.
         let wall_gap = last_check_wall.elapsed().unwrap_or_default();
         last_check_wall = SystemTime::now();
@@ -204,12 +237,15 @@ pub fn run(cfg: Config, dry_run: bool, stop: Stopper) {
 
         if status.is_online() {
             if let Some(o) = outage.take() {
+                let took = format_duration(now - o.since);
                 logln!(
-                    "Internet kembali setelah {} ({} cek gagal, {} restart adapter)",
-                    format_duration(now - o.since),
+                    "Internet kembali setelah {took} ({} cek gagal, {} restart adapter)",
                     o.fails,
                     planner.restarts
                 );
+                if o.notified && cfg.notify {
+                    notify::send(origin, Kind::Up, &format!("Koneksi pulih setelah {took}."));
+                }
             }
             if status == Status::OnlineHttpOnly && last_status.as_ref() != Some(&status) {
                 logln!("Catatan: ping diblokir di jaringan ini, cek memakai HTTP");
@@ -225,7 +261,7 @@ pub fn run(cfg: Config, dry_run: bool, stop: Stopper) {
             match &mut outage {
                 None => {
                     logln!("Internet putus: {}", status.describe());
-                    outage = Some(Outage { since: now, fails: 0, last: status.clone() });
+                    outage = Some(Outage { since: now, fails: 0, last: status.clone(), notified: false });
                 }
                 Some(o) if !o.last.same_kind(&status) => {
                     logln!("Status berubah: {}", status.describe());
@@ -235,6 +271,10 @@ pub fn run(cfg: Config, dry_run: bool, stop: Stopper) {
             }
             if let Some(o) = &mut outage {
                 o.fails += 1;
+                if cfg.notify && !o.notified && o.fails >= NOTIFY_AFTER_FAILS {
+                    o.notified = true;
+                    notify::send(origin, Kind::Down, &capitalize(&status.describe()));
+                }
             }
 
             if let Status::LocalDown { .. } = status {
@@ -320,6 +360,25 @@ mod tests {
         p.reset();
         assert_eq!(p.on_local_failure(t0), None);
         assert_eq!(p.on_local_failure(t0), Some(Action::RenewDhcp));
+    }
+
+    #[test]
+    fn planner_update_keeps_progress() {
+        let mut p = Planner::new(&cfg());
+        let t0 = Instant::now();
+        p.on_local_failure(t0);
+        assert_eq!(p.on_local_failure(t0), Some(Action::RenewDhcp));
+        let mut c = cfg();
+        c.restart_adapters = false;
+        p.update(&c);
+        assert_eq!(p.on_local_failure(t0 + Duration::from_secs(100)), None);
+        assert_eq!(p.restarts, 0);
+    }
+
+    #[test]
+    fn capitalize_first_letter() {
+        assert_eq!(capitalize("gateway tidak merespons"), "Gateway tidak merespons");
+        assert_eq!(capitalize(""), "");
     }
 
     #[test]
