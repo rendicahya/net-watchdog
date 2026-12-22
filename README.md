@@ -1,0 +1,191 @@
+# net-watchdog
+
+Windows Service kecil (Rust, satu file `.exe`, tanpa dependensi runtime) yang memantau koneksi internet dan memulihkannya otomatis — setara cabut-pasang kabel LAN atau matikan-nyalakan Wi-Fi, tapi **hanya saat masalahnya memang ada di PC Anda**.
+
+Cocok untuk PC yang sering "nyangkut": ikon jaringan tersambung tapi internet mati sampai adapter di-restart manual.
+
+## Fitur
+
+- **Diagnosis dulu, baru bertindak.** Membedakan masalah lokal (adapter, DHCP, link ke router) dari gangguan modem/ISP. Kalau router masih merespons, adapter tidak diganggu — restart tidak akan menolong.
+- **Pemulihan bertahap**: renew DHCP + flush DNS → restart adapter → reconnect Wi-Fi, dengan jeda yang makin panjang agar tidak restart terus-menerus.
+- **Tahan jaringan yang memblokir ping**: cek cadangan via HTTP ([NCSI](https://learn.microsoft.com/windows-server/networking/ncsi/ncsi-overview) Microsoft). Captive portal (Wi-Fi hotel/kampus) dikenali dan tidak dianggap rusak.
+- **Hanya adapter fisik** (Ethernet & Wi-Fi). Hyper-V, WSL, VPN, dan Bluetooth tidak disentuh; adapter yang Anda nonaktifkan sendiri dibiarkan.
+- **Aman**: jika proses berhenti saat adapter sedang dimatikan (crash, listrik padam), adapter dinyalakan kembali saat service mulai lagi.
+- **Reconnect Wi-Fi ke jaringan terakhir yang dipakai**, bukan sekadar profil pertama di daftar.
+- **Sadar sleep/hibernate**: jeda karena PC tidur tidak dihitung sebagai gangguan.
+- Log dengan format waktu tetap (`2026-12-22 08:15:42`), rotasi otomatis 1 MB.
+- Berjalan sebagai Windows Service (otomatis start saat boot, restart sendiri jika crash).
+
+## Cara kerja
+
+Setiap 20 detik (bisa diatur):
+
+```
+ping 1.1.1.1 / 8.8.8.8 ──OK──▶ online
+        │ gagal
+        ▼
+cek HTTP msftconnecttest.com ──OK──▶ online (ICMP diblokir)
+        │ gagal                 └─ dialihkan ──▶ captive portal: hanya dicatat
+        ▼
+ada link & gateway? gateway merespons ping atau ARP?
+        ├─ ya  ──▶ masalah modem/ISP: hanya dicatat
+        └─ tidak ──▶ masalah lokal: pemulihan
+```
+
+Pemulihan masalah lokal:
+
+| Kapan | Tindakan |
+|---|---|
+| 2 cek gagal berturut-turut | release/renew DHCP pada adapter fisik yang terhubung, flush DNS, reconnect Wi-Fi |
+| 40 detik kemudian | restart semua adapter Ethernet & Wi-Fi fisik yang aktif, lalu reconnect Wi-Fi |
+| Masih gagal | restart diulang dengan jeda 2½ → 5 → 10 → 15 menit (15 menit seterusnya) |
+
+Begitu internet kembali, semua hitungan direset dan durasi gangguan dicatat di log.
+
+## Persyaratan
+
+- Windows 10 atau 11 (x64)
+- Hak Administrator untuk `install`, `uninstall`, dan `run`
+
+## Instalasi
+
+1. Build dari source (lihat [Build](#build)) atau unduh `net-watchdog.exe` dari halaman [Releases](https://github.com/rendicahya/net-watchdog/releases) jika tersedia.
+2. Buka **Terminal / PowerShell sebagai Administrator**, lalu:
+
+   ```powershell
+   .\net-watchdog.exe install
+   ```
+
+`install` akan:
+
+- menyalin exe ke `C:\Program Files\NetWatchdog\` (exe hasil download boleh dihapus setelahnya);
+- membuat config default (jika belum ada);
+- mendaftarkan dan menjalankan service `NetWatchdog` (start otomatis, berjalan sebagai LocalSystem, restart otomatis jika crash);
+- mematikan fitur hemat daya pada adapter jaringan (sering jadi penyebab adapter "tertidur");
+- menyetel semua profil Wi-Fi ke auto-connect;
+- menghapus scheduled task `NetWatchdog` dari versi PowerShell lama, jika ada.
+
+Menjalankan `install` lagi akan memperbarui exe dan service tanpa menghapus config.
+
+### Uninstall
+
+```powershell
+net-watchdog uninstall
+```
+
+Service dan exe dihapus; config dan log di `C:\ProgramData\NetWatchdog\` dibiarkan (hapus manual jika tidak diperlukan).
+
+## Pemakaian
+
+```
+net-watchdog install          pasang & jalankan sebagai Windows Service
+net-watchdog uninstall        hentikan & hapus service
+net-watchdog check            cek koneksi sekali dan tampilkan diagnosis
+net-watchdog run [--dry-run]  jalankan di konsol (debug); --dry-run = hanya log, tanpa tindakan
+```
+
+`check` aman dijalankan kapan saja (tidak mengubah apa pun) dan berguna untuk melihat apa yang "dilihat" watchdog:
+
+```
+Adapter fisik:
+  Ethernet (#10, Ethernet, terhubung)
+  Wi-Fi 2 (#3, Wifi, tidak terhubung)
+Default gateway: 192.168.1.1
+Gateway 192.168.1.1: ping OK, ARP OK
+Wi-Fi Intel(R) Wi-Fi 6 AX201 160MHz: tidak tersambung
+Ping 1.1.1.1: OK
+Ping 8.8.8.8: OK
+HTTP www.msftconnecttest.com/connecttest.txt: Ok
+Diagnosis: Online
+```
+
+Contoh log saat terjadi gangguan:
+
+```
+2026-12-22 13:02:57  Internet putus: gateway 192.168.1.1 tidak merespons
+2026-12-22 13:03:17  Pemulihan: release/renew DHCP, flush DNS, reconnect Wi-Fi
+2026-12-22 13:03:21    renew DHCP Ethernet: gagal (release=true, renew=false)
+2026-12-22 13:03:57  Pemulihan: restart adapter #1
+2026-12-22 13:04:01    restart Ethernet: OK
+2026-12-22 13:04:01    restart Wi-Fi: OK
+2026-12-22 13:04:11    reconnect Wi-Fi ke "RumahKu": diminta
+2026-12-22 13:04:11    restart berikutnya paling cepat dalam 2 mnt 30 dtk jika masih putus
+2026-12-22 13:04:31  Internet kembali setelah 1 mnt 34 dtk (5 cek gagal, 1 restart adapter)
+```
+
+### Lokasi file
+
+| | Lokasi |
+|---|---|
+| Program | `C:\Program Files\NetWatchdog\net-watchdog.exe` |
+| Config | `C:\ProgramData\NetWatchdog\config.toml` |
+| Log | `C:\ProgramData\NetWatchdog\net-watchdog.log` (rotasi ke `.log.old` setiap 1 MB) |
+
+## Konfigurasi
+
+Semua field di `config.toml` opsional. Field yang tidak diisi memakai nilai default; salah ketik nama field membuat config ditolak (dicatat di log) dan semua nilai default dipakai.
+
+| Field | Default | Keterangan |
+|---|---|---|
+| `interval_secs` | `20` | Jeda antar pengecekan (minimal 5) |
+| `ping_targets` | `["1.1.1.1", "8.8.8.8"]` | Host yang di-ping; internet dianggap OK jika salah satu merespons |
+| `ping_timeout_ms` | `2000` | Timeout per ping |
+| `http_check` | `true` | Cek cadangan via HTTP jika semua ping gagal |
+| `http_host` | `"www.msftconnecttest.com"` | |
+| `http_path` | `"/connecttest.txt"` | |
+| `http_expect` | `"Microsoft Connect Test"` | Isi respons yang diharapkan; selain itu dianggap captive portal |
+| `http_timeout_ms` | `5000` | |
+| `renew_after_fails` | `2` | Cek gagal berturut-turut sebelum renew DHCP |
+| `first_restart_after_secs` | `40` | Jeda setelah renew sebelum restart adapter pertama |
+| `restart_backoff_secs` | `[150, 300, 600, 900]` | Jeda antar restart berikutnya; nilai terakhir dipakai terus |
+| `restart_adapters` | `true` | `false` = hanya renew DHCP & reconnect Wi-Fi, tanpa restart adapter |
+
+Contoh — cek lebih jarang dan jangan pernah restart adapter:
+
+```toml
+interval_secs = 30
+restart_adapters = false
+```
+
+Setelah mengubah config, restart service (sebagai Administrator):
+
+```powershell
+Restart-Service NetWatchdog
+```
+
+## Build
+
+Butuh [Rust](https://rustup.rs) dengan toolchain MSVC dan [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (workload *Desktop development with C++*):
+
+```powershell
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+Lalu:
+
+```powershell
+cargo test
+cargo build --release   # hasil: target\release\net-watchdog.exe
+```
+
+### Struktur kode
+
+| File | Isi |
+|---|---|
+| `src/main.rs` | CLI |
+| `src/watchdog.rs` | Loop utama, diagnosis, dan state machine pemulihan |
+| `src/net.rs` | Daftar adapter, gateway, ping ICMP, cek HTTP (Win32 IP Helper) |
+| `src/wifi.rs` | Native Wi-Fi API (profil, status, connect) |
+| `src/recover.rs` | Renew DHCP, restart adapter, reconnect Wi-Fi |
+| `src/service.rs` | Integrasi Windows Service |
+| `src/install.rs` | Install/uninstall service |
+| `src/config.rs` | Config dan lokasi file |
+| `src/log.rs` | Logging dengan rotasi |
+
+## Versi PowerShell lama
+
+`net-watchdog.ps1` dan `install.ps1` adalah versi awal berbasis scheduled task PowerShell, disimpan sebagai arsip. Versi Rust menggantikannya sepenuhnya; `net-watchdog install` otomatis menghapus scheduled task lama.
+
+## Lisensi
+
+[MIT](LICENSE)

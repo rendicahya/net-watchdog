@@ -1,0 +1,158 @@
+//! Konfigurasi dari `%ProgramData%\NetWatchdog\config.toml` (semua field opsional).
+
+use std::net::Ipv4Addr;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::Deserialize;
+
+use crate::logln;
+
+pub const SERVICE_NAME: &str = "NetWatchdog";
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// Jeda antar pengecekan.
+    pub interval_secs: u64,
+    /// Host yang di-ping untuk menguji internet.
+    pub ping_targets: Vec<Ipv4Addr>,
+    pub ping_timeout_ms: u32,
+    /// Cek cadangan via HTTP bila semua ping gagal (jaringan yang memblokir ICMP).
+    pub http_check: bool,
+    pub http_host: String,
+    pub http_path: String,
+    pub http_expect: String,
+    pub http_timeout_ms: u64,
+    /// Jumlah cek gagal berturut-turut (masalah lokal) sebelum renew DHCP.
+    pub renew_after_fails: u32,
+    /// Jeda setelah renew DHCP sebelum restart adapter pertama.
+    pub first_restart_after_secs: u64,
+    /// Jeda antar restart adapter berikutnya; nilai terakhir dipakai terus.
+    pub restart_backoff_secs: Vec<u64>,
+    /// `false` = hanya renew DHCP & reconnect Wi-Fi, tanpa restart adapter.
+    pub restart_adapters: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            interval_secs: 20,
+            ping_targets: vec![Ipv4Addr::new(1, 1, 1, 1), Ipv4Addr::new(8, 8, 8, 8)],
+            ping_timeout_ms: 2000,
+            http_check: true,
+            http_host: "www.msftconnecttest.com".into(),
+            http_path: "/connecttest.txt".into(),
+            http_expect: "Microsoft Connect Test".into(),
+            http_timeout_ms: 5000,
+            renew_after_fails: 2,
+            first_restart_after_secs: 40,
+            restart_backoff_secs: vec![150, 300, 600, 900],
+            restart_adapters: true,
+        }
+    }
+}
+
+impl Config {
+    pub fn interval(&self) -> Duration {
+        Duration::from_secs(self.interval_secs.max(5))
+    }
+
+    pub fn parse(text: &str) -> Result<Self, toml::de::Error> {
+        let mut cfg: Config = toml::from_str(text)?;
+        if cfg.restart_backoff_secs.is_empty() {
+            cfg.restart_backoff_secs = Config::default().restart_backoff_secs;
+        }
+        cfg.renew_after_fails = cfg.renew_after_fails.max(1);
+        Ok(cfg)
+    }
+
+    pub fn load(path: &Path) -> Self {
+        match std::fs::read_to_string(path) {
+            Ok(text) => match Config::parse(&text) {
+                Ok(cfg) => cfg,
+                Err(e) => {
+                    logln!("Config {} tidak valid, pakai default: {e}", path.display());
+                    Config::default()
+                }
+            },
+            Err(_) => Config::default(),
+        }
+    }
+}
+
+pub fn data_dir() -> PathBuf {
+    let base = std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into());
+    PathBuf::from(base).join(SERVICE_NAME)
+}
+
+pub fn install_dir() -> PathBuf {
+    let base = std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
+    PathBuf::from(base).join(SERVICE_NAME)
+}
+
+pub fn config_path() -> PathBuf {
+    data_dir().join("config.toml")
+}
+
+pub fn log_path() -> PathBuf {
+    data_dir().join("net-watchdog.log")
+}
+
+/// Daftar adapter yang sedang dinonaktifkan watchdog; dipakai untuk memulihkan
+/// adapter jika proses berhenti di tengah restart.
+pub fn pending_enable_path() -> PathBuf {
+    data_dir().join("pending-enable.txt")
+}
+
+pub const DEFAULT_CONFIG_TOML: &str = r#"# Konfigurasi NetWatchdog. Hapus tanda # untuk mengubah nilai default.
+# Restart service setelah mengubah file ini:  sc stop NetWatchdog && sc start NetWatchdog
+
+# interval_secs = 20
+# ping_targets = ["1.1.1.1", "8.8.8.8"]
+# ping_timeout_ms = 2000
+
+# Cek cadangan via HTTP jika semua ping gagal (untuk jaringan yang memblokir ping).
+# http_check = true
+# http_host = "www.msftconnecttest.com"
+# http_path = "/connecttest.txt"
+# http_expect = "Microsoft Connect Test"
+# http_timeout_ms = 5000
+
+# Pemulihan (hanya jika masalahnya lokal, mis. gateway/router tidak terjangkau):
+# renew_after_fails = 2              # cek gagal berturut-turut sebelum renew DHCP
+# first_restart_after_secs = 40      # jeda sebelum restart adapter pertama
+# restart_backoff_secs = [150, 300, 600, 900]
+# restart_adapters = true
+"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_template_parses_to_defaults() {
+        let cfg = Config::parse(DEFAULT_CONFIG_TOML).unwrap();
+        assert_eq!(cfg.interval_secs, 20);
+        assert_eq!(cfg.ping_targets.len(), 2);
+    }
+
+    #[test]
+    fn partial_config_keeps_other_defaults() {
+        let cfg = Config::parse("interval_secs = 30\nping_targets = [\"9.9.9.9\"]").unwrap();
+        assert_eq!(cfg.interval_secs, 30);
+        assert_eq!(cfg.ping_targets, vec![Ipv4Addr::new(9, 9, 9, 9)]);
+        assert_eq!(cfg.renew_after_fails, 2);
+    }
+
+    #[test]
+    fn unknown_field_rejected() {
+        assert!(Config::parse("intervall = 3").is_err());
+    }
+
+    #[test]
+    fn empty_backoff_falls_back() {
+        let cfg = Config::parse("restart_backoff_secs = []").unwrap();
+        assert!(!cfg.restart_backoff_secs.is_empty());
+    }
+}

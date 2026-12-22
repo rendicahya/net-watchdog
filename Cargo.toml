@@ -1,0 +1,28 @@
+[package]
+name = "net-watchdog"
+version = "0.2.0"
+edition = "2024"
+description = "Windows service yang memulihkan koneksi internet (renew DHCP, restart adapter, reconnect Wi-Fi) saat putus"
+license = "MIT"
+repository = "https://github.com/rendicahya/net-watchdog"
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
+windows-service = "0.8.1"
+windows-sys = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_NetworkManagement_WiFi",
+    "Win32_System_SystemInformation",
+    "Win32_UI_Shell",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
