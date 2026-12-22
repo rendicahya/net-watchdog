@@ -59,8 +59,8 @@ Kabel LAN dicabut tapi Wi-Fi tersambung (atau sebaliknya) bukan gangguan: Window
 ### Via Scoop
 
 ```powershell
-scoop bucket add net-watchdog https://github.com/rendicahya/net-watchdog
-scoop install net-watchdog
+scoop bucket add personal https://github.com/rendicahya/scoop-bucket
+scoop install personal/net-watchdog
 ```
 
 Lalu, dari **Terminal / PowerShell sebagai Administrator**, jalankan `net-watchdog install` (lihat di bawah). Setelah `scoop update net-watchdog`, jalankan `net-watchdog install` lagi agar service memakai versi baru. Service berjalan dari salinannya sendiri di `C:\Program Files\NetWatchdog\`, jadi `scoop uninstall` tidak menghapus service; pakai `net-watchdog uninstall` untuk itu.
