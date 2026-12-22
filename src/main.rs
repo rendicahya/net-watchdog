@@ -105,9 +105,10 @@ fn check() {
     let ok = |b: bool| if b { "OK" } else { "gagal" };
     for &g in &gws {
         println!(
-            "Gateway {g}: ping {}, ARP {}",
-            ok(net::ping(g, cfg.ping_timeout_ms)),
-            ok(net::arp_reachable(g))
+            "Gateway {g}: ping {}, {} {}",
+            ok(net::ping_gateway(g, cfg.ping_timeout_ms)),
+            if g.ip.is_ipv4() { "ARP" } else { "NDP" },
+            ok(net::neighbor_reachable(g))
         );
     }
     if let Some(wlan) = wifi::Wlan::open() {

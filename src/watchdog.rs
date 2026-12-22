@@ -1,13 +1,13 @@
 //! Loop utama: cek koneksi, klasifikasi masalah, dan jalankan pemulihan bertahap.
 
 use std::collections::VecDeque;
-use std::net::Ipv4Addr;
+use std::net::IpAddr;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::config::{Config, ConfigFile};
 use crate::logln;
-use crate::net::{self, Adapter, AdapterKind, HttpResult};
+use crate::net::{self, Adapter, AdapterKind, Gateway, HttpResult, Reach};
 use crate::notify::{self, Kind, Origin};
 use crate::recover::{self, Recovery};
 
@@ -15,13 +15,15 @@ use crate::recover::{self, Recovery};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
     Online,
+    /// Target IPv4 tidak menjawab, tapi target IPv6 menjawab.
+    OnlineIpv6Only,
     /// Ping gagal tapi HTTP berhasil (ICMP kemungkinan diblokir).
     OnlineHttpOnly,
     /// HTTP menjawab dengan isi lain: captive portal / login hotspot.
     Captive,
     /// Gateway lokal menjawab tapi internet tidak: masalah di modem/ISP.
     UpstreamDown {
-        gateway: Ipv4Addr,
+        gateway: Gateway,
     },
     /// Masalah di sisi PC/LAN/Wi-Fi: layak dipulihkan.
     LocalDown {
@@ -31,12 +33,13 @@ pub enum Status {
 
 impl Status {
     fn is_online(&self) -> bool {
-        matches!(self, Status::Online | Status::OnlineHttpOnly)
+        matches!(self, Status::Online | Status::OnlineIpv6Only | Status::OnlineHttpOnly)
     }
 
     fn describe(&self) -> String {
         match self {
             Status::Online => "online".into(),
+            Status::OnlineIpv6Only => "online lewat IPv6 (target IPv4 tidak menjawab)".into(),
             Status::OnlineHttpOnly => "online (ping diblokir, HTTP OK)".into(),
             Status::Captive => "respons HTTP tidak sesuai, kemungkinan captive portal/login hotspot".into(),
             Status::UpstreamDown { gateway } => {
@@ -51,9 +54,47 @@ impl Status {
     }
 }
 
+/// Status dari hasil ping ke target internet; `None` = belum tentu online, lanjut diagnosis.
+fn classify_reach(targets: &[IpAddr], reach: Reach) -> Option<Status> {
+    let has_v4 = targets.iter().any(IpAddr::is_ipv4);
+    if reach.v4 || (reach.v6 && !has_v4) {
+        Some(Status::Online)
+    } else if reach.v6 {
+        Some(Status::OnlineIpv6Only)
+    } else {
+        None
+    }
+}
+
+/// Status dari default gateway saat internet tidak terjangkau. `reachable` menguji satu gateway.
+fn classify_gateways(
+    targets: &[IpAddr],
+    gateways: &[Gateway],
+    mut reachable: impl FnMut(Gateway) -> bool,
+) -> Status {
+    // Tanpa gateway IPv4 (padahal target IPv4 dipakai) berarti DHCPv4 gagal, walau router IPv6
+    // masih ada: renew DHCP tetap langkah yang tepat.
+    let needs_v4 = targets.iter().any(IpAddr::is_ipv4);
+    if gateways.is_empty() || (needs_v4 && !gateways.iter().any(|g| g.ip.is_ipv4())) {
+        return Status::LocalDown {
+            reason: "adapter terhubung tapi tidak punya default gateway (DHCP?)".into(),
+        };
+    }
+    match gateways.iter().find(|&&g| reachable(g)) {
+        Some(&gateway) => Status::UpstreamDown { gateway },
+        None => Status::LocalDown {
+            reason: format!(
+                "gateway {} tidak merespons",
+                gateways.iter().map(|g| g.to_string()).collect::<Vec<_>>().join(", ")
+            ),
+        },
+    }
+}
+
 pub fn probe(cfg: &Config, adapters: &[Adapter]) -> Status {
-    if cfg.ping_targets.iter().any(|&t| net::ping(t, cfg.ping_timeout_ms)) {
-        return Status::Online;
+    let reach = net::ping_all(&cfg.ping_targets, cfg.ping_timeout_ms);
+    if let Some(status) = classify_reach(&cfg.ping_targets, reach) {
+        return status;
     }
     if cfg.http_check {
         let timeout = Duration::from_millis(cfg.http_timeout_ms);
@@ -69,24 +110,11 @@ pub fn probe(cfg: &Config, adapters: &[Adapter]) -> Status {
             reason: "tidak ada adapter Ethernet/Wi-Fi yang terhubung".into(),
         };
     }
-    let gateways = net::default_gateways(&connected);
-    if gateways.is_empty() {
-        return Status::LocalDown {
-            reason: "adapter terhubung tapi tidak punya default gateway (DHCP?)".into(),
-        };
-    }
-    // Router yang memblokir ping tetap harus menjawab ARP; tanpa ini gangguan ISP
-    // akan salah terbaca sebagai masalah lokal dan memicu restart adapter yang sia-sia.
-    let reachable = |g: Ipv4Addr| net::ping(g, cfg.ping_timeout_ms) || net::arp_reachable(g);
-    match gateways.iter().find(|&&g| reachable(g)) {
-        Some(&gateway) => Status::UpstreamDown { gateway },
-        None => Status::LocalDown {
-            reason: format!(
-                "gateway {} tidak merespons",
-                gateways.iter().map(|g| g.to_string()).collect::<Vec<_>>().join(", ")
-            ),
-        },
-    }
+    // Router yang memblokir ping tetap harus menjawab ARP/Neighbor Discovery; tanpa ini gangguan
+    // ISP akan salah terbaca sebagai masalah lokal dan memicu restart adapter yang sia-sia.
+    classify_gateways(&cfg.ping_targets, &net::default_gateways(&connected), |g| {
+        net::ping_gateway(g, cfg.ping_timeout_ms) || net::neighbor_reachable(g)
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -407,6 +435,13 @@ impl Monitor {
                     "Catatan: ping diblokir di jaringan ini, cek memakai HTTP".into(),
                 );
             }
+            if status == Status::OnlineIpv6Only && self.last_status.as_ref() != Some(&status) {
+                log(
+                    &mut fx,
+                    "Catatan: internet hanya jalan lewat IPv6; situs/aplikasi yang hanya mendukung IPv4 mungkin gagal"
+                        .into(),
+                );
+            }
             if self.flap.calmed(now) {
                 log(
                     &mut fx,
@@ -674,9 +709,64 @@ mod tests {
     }
 
     fn upstream() -> Status {
-        Status::UpstreamDown {
-            gateway: Ipv4Addr::new(192, 168, 1, 1),
-        }
+        Status::UpstreamDown { gateway: gw4() }
+    }
+
+    fn gw4() -> Gateway {
+        Gateway { ip: "192.168.1.1".parse().unwrap(), ifindex: 12 }
+    }
+
+    fn gw6() -> Gateway {
+        Gateway { ip: "fe80::1".parse().unwrap(), ifindex: 12 }
+    }
+
+    fn targets(list: &[&str]) -> Vec<IpAddr> {
+        list.iter().map(|s| s.parse().unwrap()).collect()
+    }
+
+    #[test]
+    fn reach_classification() {
+        let both = targets(&["1.1.1.1", "2606:4700:4700::1111"]);
+        let r = |v4, v6| Reach { v4, v6 };
+        assert_eq!(classify_reach(&both, r(true, false)), Some(Status::Online));
+        assert_eq!(classify_reach(&both, r(false, true)), Some(Status::OnlineIpv6Only));
+        assert_eq!(classify_reach(&both, r(false, false)), None);
+        // Config khusus IPv6: tidak ada target IPv4 yang "gagal".
+        let v6 = targets(&["2606:4700:4700::1111"]);
+        assert_eq!(classify_reach(&v6, r(false, true)), Some(Status::Online));
+    }
+
+    #[test]
+    fn gateway_classification() {
+        let both = targets(&["1.1.1.1", "2606:4700:4700::1111"]);
+        let no_gw = "adapter terhubung tapi tidak punya default gateway (DHCP?)";
+        let local = |s: Status| match s {
+            Status::LocalDown { reason } => reason,
+            other => panic!("bukan LocalDown: {other:?}"),
+        };
+        assert_eq!(local(classify_gateways(&both, &[], |_| true)), no_gw);
+        // Hanya router IPv6: DHCPv4 gagal → tetap masalah lokal.
+        assert_eq!(local(classify_gateways(&both, &[gw6()], |_| true)), no_gw);
+        assert_eq!(classify_gateways(&both, &[gw4(), gw6()], |g| g.ip.is_ipv6()), Status::UpstreamDown { gateway: gw6() });
+        assert_eq!(
+            local(classify_gateways(&both, &[gw4(), gw6()], |_| false)),
+            "gateway 192.168.1.1, fe80::1%12 tidak merespons"
+        );
+        // Config khusus IPv6: gateway IPv6 saja sudah cukup.
+        let v6 = targets(&["2606:4700:4700::1111"]);
+        assert_eq!(classify_gateways(&v6, &[gw6()], |_| true), Status::UpstreamDown { gateway: gw6() });
+    }
+
+    #[test]
+    fn ipv6_only_is_online_with_one_note() {
+        let mut s = Sim::new(cfg());
+        let note = |fx: &[Effect]| fx.iter().filter(|e| matches!(e, Effect::Log(l) if l.contains("hanya jalan lewat IPv6"))).count();
+        s.check(0, local());
+        let fx = s.check(5, Status::OnlineIpv6Only);
+        assert!(fx.iter().any(|e| matches!(e, Effect::Log(l) if l.starts_with("Internet kembali"))));
+        assert_eq!(note(&fx), 1);
+        assert_eq!(note(&s.check(10, Status::OnlineIpv6Only)), 0);
+        assert!(s.m.outage.is_none());
     }
 
     fn notices(fx: &[Effect]) -> Vec<Kind> {

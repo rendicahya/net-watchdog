@@ -25,13 +25,15 @@ Cocok untuk PC yang sering "nyangkut": ikon jaringan tersambung tapi internet ma
 Setiap 20 detik (bisa diatur), dan juga **seketika** (±2 detik) setiap kali Windows melaporkan perubahan jaringan (kabel dicabut, Wi-Fi putus/tersambung, alamat IP berubah):
 
 ```
-ping 1.1.1.1 / 8.8.8.8 ──OK──▶ online
-        │ gagal
+ping 1.1.1.1 / 8.8.8.8 / 2606:4700:4700::1111 / 2001:4860:4860::8888 (bersamaan)
+        │ IPv4 OK ──▶ online
+        │ hanya IPv6 OK ──▶ online (dicatat: IPv4 tidak terjangkau)
+        │ semua gagal
         ▼
 cek HTTP msftconnecttest.com ──OK──▶ online (ICMP diblokir)
         │ gagal                 └─ dialihkan ──▶ captive portal: hanya dicatat
         ▼
-ada link & gateway? gateway merespons ping atau ARP?
+ada link & gateway? gateway (IPv4/IPv6) merespons ping atau ARP/NDP?
         ├─ ya  ──▶ masalah modem/ISP: hanya dicatat
         └─ tidak ──▶ masalah lokal: pemulihan
 ```
@@ -130,11 +132,14 @@ Ringkasan 7 hari terakhir:
 Adapter fisik:
   Ethernet (#10, Ethernet, terhubung)
   Wi-Fi 2 (#3, Wifi, tidak terhubung)
-Default gateway: 192.168.1.1
+Default gateway: 192.168.1.1, fe80::1%10
 Gateway 192.168.1.1: ping OK, ARP OK
+Gateway fe80::1%10: ping OK, NDP OK
 Wi-Fi Intel(R) Wi-Fi 6 AX201 160MHz: tidak tersambung
 Ping 1.1.1.1: OK
 Ping 8.8.8.8: OK
+Ping 2606:4700:4700::1111: OK
+Ping 2001:4860:4860::8888: OK
 HTTP www.msftconnecttest.com/connecttest.txt: Ok
 Diagnosis: Online
 ```
@@ -168,7 +173,7 @@ Semua field di `config.toml` opsional. Field yang tidak diisi memakai nilai defa
 | Field | Default | Keterangan |
 |---|---|---|
 | `interval_secs` | `20` | Jeda antar pengecekan (minimal 5) |
-| `ping_targets` | `["1.1.1.1", "8.8.8.8"]` | Host yang di-ping; internet dianggap OK jika salah satu merespons |
+| `ping_targets` | `["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111", "2001:4860:4860::8888"]` | Host IPv4/IPv6 yang di-ping bersamaan; internet dianggap OK jika salah satu merespons. Jika ada target IPv4 tapi hanya IPv6 yang menjawab, kondisi itu dicatat di log. Tanpa IPv6 di jaringan, target IPv6 gagal begitu saja |
 | `ping_timeout_ms` | `2000` | Timeout per ping |
 | `http_check` | `true` | Cek cadangan via HTTP jika semua ping gagal |
 | `http_host` | `"www.msftconnecttest.com"` | |

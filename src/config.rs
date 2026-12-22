@@ -1,6 +1,6 @@
 //! Konfigurasi dari `%ProgramData%\NetWatchdog\config.toml` (semua field opsional).
 
-use std::net::Ipv4Addr;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -15,8 +15,8 @@ pub const SERVICE_NAME: &str = "NetWatchdog";
 pub struct Config {
     /// Jeda antar pengecekan.
     pub interval_secs: u64,
-    /// Host yang di-ping untuk menguji internet.
-    pub ping_targets: Vec<Ipv4Addr>,
+    /// Host yang di-ping untuk menguji internet (IPv4 dan/atau IPv6, di-ping bersamaan).
+    pub ping_targets: Vec<IpAddr>,
     pub ping_timeout_ms: u32,
     /// Cek cadangan via HTTP bila semua ping gagal (jaringan yang memblokir ICMP).
     pub http_check: bool,
@@ -42,7 +42,10 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             interval_secs: 20,
-            ping_targets: vec![Ipv4Addr::new(1, 1, 1, 1), Ipv4Addr::new(8, 8, 8, 8)],
+            ping_targets: ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111", "2001:4860:4860::8888"]
+                .iter()
+                .map(|s| s.parse().unwrap())
+                .collect(),
             ping_timeout_ms: 2000,
             http_check: true,
             http_host: "www.msftconnecttest.com".into(),
@@ -157,7 +160,7 @@ pub const DEFAULT_CONFIG_TOML: &str = r#"# Konfigurasi NetWatchdog. Hapus tanda 
 # Perubahan dibaca otomatis pada pengecekan berikutnya, tanpa restart service.
 
 # interval_secs = 20
-# ping_targets = ["1.1.1.1", "8.8.8.8"]
+# ping_targets = ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111", "2001:4860:4860::8888"]
 # ping_timeout_ms = 2000
 
 # Cek cadangan via HTTP jika semua ping gagal (untuk jaringan yang memblokir ping).
@@ -182,10 +185,17 @@ pub const DEFAULT_CONFIG_TOML: &str = r#"# Konfigurasi NetWatchdog. Hapus tanda 
 "#;
 
 /// Komentar template versi lama yang sudah tidak berlaku.
-const OBSOLETE_LINES: &[(&str, &str)] = &[(
-    "# Restart service setelah mengubah file ini:  sc stop NetWatchdog && sc start NetWatchdog",
-    "# Perubahan dibaca otomatis pada pengecekan berikutnya, tanpa restart service.",
-)];
+const OBSOLETE_LINES: &[(&str, &str)] = &[
+    (
+        "# Restart service setelah mengubah file ini:  sc stop NetWatchdog && sc start NetWatchdog",
+        "# Perubahan dibaca otomatis pada pengecekan berikutnya, tanpa restart service.",
+    ),
+    // Default sebelum v0.4.0 (tanpa target IPv6).
+    (
+        "# ping_targets = [\"1.1.1.1\", \"8.8.8.8\"]",
+        "# ping_targets = [\"1.1.1.1\", \"8.8.8.8\", \"2606:4700:4700::1111\", \"2001:4860:4860::8888\"]",
+    ),
+];
 
 /// Nama opsi pada baris `key = ...` atau `# key = ...`.
 fn option_key(line: &str) -> Option<&str> {
@@ -250,14 +260,15 @@ mod tests {
     fn default_template_parses_to_defaults() {
         let cfg = Config::parse(DEFAULT_CONFIG_TOML).unwrap();
         assert_eq!(cfg.interval_secs, 20);
-        assert_eq!(cfg.ping_targets.len(), 2);
+        assert_eq!(cfg.ping_targets, Config::default().ping_targets);
+        assert_eq!(cfg.ping_targets.len(), 4);
     }
 
     #[test]
     fn partial_config_keeps_other_defaults() {
         let cfg = Config::parse("interval_secs = 30\nping_targets = [\"9.9.9.9\"]").unwrap();
         assert_eq!(cfg.interval_secs, 30);
-        assert_eq!(cfg.ping_targets, vec![Ipv4Addr::new(9, 9, 9, 9)]);
+        assert_eq!(cfg.ping_targets, vec![IpAddr::from([9, 9, 9, 9])]);
         assert_eq!(cfg.renew_after_fails, 2);
     }
 
@@ -331,6 +342,18 @@ mod tests {
         assert_eq!(added, vec!["wifi_quick_reconnect"]);
         assert!(text.contains("# Matikan jika Anda sering memutus Wi-Fi dengan sengaja (Disconnect) dan ingin tetap terputus.\n# wifi_quick_reconnect = true\n"));
         assert!(!Config::parse("wifi_quick_reconnect = false").unwrap().wifi_quick_reconnect);
+    }
+
+    #[test]
+    fn upgrade_updates_old_ping_targets_comment_but_not_user_value() {
+        let old = "# ping_targets = [\"1.1.1.1\", \"8.8.8.8\"]\r\n";
+        let (text, _) = upgrade(old).unwrap();
+        assert!(text.starts_with(
+            "# ping_targets = [\"1.1.1.1\", \"8.8.8.8\", \"2606:4700:4700::1111\", \"2001:4860:4860::8888\"]\r\n"
+        ));
+        let mine = "ping_targets = [\"1.1.1.1\", \"8.8.8.8\"]\n";
+        assert!(upgrade(mine).unwrap().0.starts_with(mine));
+        assert!(Config::parse("ping_targets = [\"2606:4700:4700::1111\"]").unwrap().ping_targets[0].is_ipv6());
     }
 
     #[test]
