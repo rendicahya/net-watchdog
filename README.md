@@ -22,7 +22,7 @@ Cocok untuk PC yang sering "nyangkut": ikon jaringan tersambung tapi internet ma
 
 ## Cara kerja
 
-Setiap 20 detik (bisa diatur):
+Setiap 20 detik (bisa diatur), dan juga **seketika** (±2 detik) setiap kali Windows melaporkan perubahan jaringan (kabel dicabut, Wi-Fi putus/tersambung, alamat IP berubah):
 
 ```
 ping 1.1.1.1 / 8.8.8.8 ──OK──▶ online
@@ -44,7 +44,9 @@ Pemulihan masalah lokal:
 | 40 detik kemudian | restart semua adapter Ethernet & Wi-Fi fisik yang aktif, lalu reconnect Wi-Fi |
 | Masih gagal | restart diulang dengan jeda 2½ → 5 → 10 → 15 menit (15 menit seterusnya) |
 
-Begitu internet kembali, semua hitungan direset dan durasi gangguan dicatat di log.
+Selama putus, koneksi dicek ulang tiap 5 detik untuk mengonfirmasi gangguan dan mendeteksi pulihnya secepat mungkin; langkah pemulihan di atas tetap mengikuti interval. Begitu internet kembali, semua hitungan direset dan durasi gangguan dicatat di log.
+
+Kabel LAN dicabut tapi Wi-Fi tersambung (atau sebaliknya) bukan gangguan: Windows langsung memindahkan rute, internet tetap jalan, jadi tidak ada notifikasi.
 
 ## Persyaratan
 
@@ -157,7 +159,7 @@ Semua field di `config.toml` opsional. Field yang tidak diisi memakai nilai defa
 | `first_restart_after_secs` | `40` | Jeda setelah renew sebelum restart adapter pertama |
 | `restart_backoff_secs` | `[150, 300, 600, 900]` | Jeda antar restart berikutnya; nilai terakhir dipakai terus |
 | `restart_adapters` | `true` | `false` = hanya renew DHCP & reconnect Wi-Fi, tanpa restart adapter |
-| `notify` | `true` | Notifikasi Windows saat internet putus (setelah 2 cek gagal berturut-turut) dan saat pulih |
+| `notify` | `true` | Notifikasi Windows saat internet putus (setelah 2 cek gagal berturut-turut, ±5–10 detik) dan saat pulih |
 
 Contoh — cek lebih jarang dan jangan pernah restart adapter:
 
@@ -194,6 +196,7 @@ cargo build --release   # hasil: target\release\net-watchdog.exe
 | `src/net.rs` | Daftar adapter, gateway, ping ICMP, cek HTTP (Win32 IP Helper) |
 | `src/wifi.rs` | Native Wi-Fi API (profil, status, connect) |
 | `src/recover.rs` | Renew DHCP, restart adapter, reconnect Wi-Fi |
+| `src/netwatch.rs` | Langganan notifikasi perubahan adapter/alamat IP dari Windows |
 | `src/notify.rs` | Notifikasi Windows (dimunculkan di session pengguna yang login) |
 | `src/service.rs` | Integrasi Windows Service |
 | `src/install.rs` | Install/uninstall service |

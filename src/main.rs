@@ -4,6 +4,7 @@ mod config;
 mod install;
 mod log;
 mod net;
+mod netwatch;
 mod notify;
 mod recover;
 mod service;
@@ -13,7 +14,6 @@ mod watchdog;
 mod wifi;
 
 use std::process::ExitCode;
-use std::sync::mpsc;
 
 use config::Config;
 
@@ -77,9 +77,8 @@ fn run_console(dry_run: bool) -> Result<(), Box<dyn std::error::Error>> {
     // Mode konsol menulis log ke file yang sama hanya bila bukan dry-run.
     log::init((!dry_run).then(config::log_path), true);
     let file = config::ConfigFile::new(config::config_path());
-    // Pengirim disimpan agar channel tidak pernah putus; hentikan dengan Ctrl+C.
-    let (_tx, rx) = mpsc::channel();
-    watchdog::run(file, dry_run, watchdog::Stopper(rx), notify::Origin::Console);
+    // Hentikan dengan Ctrl+C.
+    watchdog::run(file, dry_run, watchdog::Signals::default(), notify::Origin::Console);
     Ok(())
 }
 

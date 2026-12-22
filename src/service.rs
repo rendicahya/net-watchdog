@@ -1,7 +1,7 @@
 //! Integrasi Windows Service (dijalankan SCM dengan argumen `service`).
 
 use std::ffi::OsString;
-use std::sync::{Arc, OnceLock, mpsc};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use windows_service::service::{
@@ -16,7 +16,7 @@ use windows_service::{define_windows_service, service_dispatcher};
 use crate::config::{self, ConfigFile, SERVICE_NAME};
 use crate::logln;
 use crate::notify::Origin;
-use crate::watchdog::{self, Stopper};
+use crate::watchdog::{self, Signals, Wake};
 
 define_windows_service!(ffi_service_main, service_main);
 
@@ -38,7 +38,8 @@ fn status(state: ServiceState, accept: ServiceControlAccept) -> ServiceStatus {
 
 fn service_main(_args: Vec<OsString>) {
     crate::log::init(Some(config::log_path()), false);
-    let (tx, rx) = mpsc::channel();
+    let signals = Signals::default();
+    let tx = signals.sender();
     // Handler perlu handle status untuk segera melapor StopPending: restart adapter yang sedang
     // berjalan tidak diinterupsi (bisa ~20 dtk), dan tanpa laporan ini SCM menganggap service hang.
     let status_handle: Arc<OnceLock<ServiceStatusHandle>> = Arc::default();
@@ -48,7 +49,7 @@ fn service_main(_args: Vec<OsString>) {
             if let Some(h) = handler_status.get() {
                 let _ = h.set_service_status(status(ServiceState::StopPending, ServiceControlAccept::empty()));
             }
-            let _ = tx.send(());
+            let _ = tx.send(Wake::Stop);
             ServiceControlHandlerResult::NoError
         }
         ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
@@ -68,7 +69,7 @@ fn service_main(_args: Vec<OsString>) {
     ));
 
     let file = ConfigFile::new(config::config_path());
-    watchdog::run(file, false, Stopper(rx), Origin::Service);
+    watchdog::run(file, false, signals, Origin::Service);
 
     let _ = handle.set_service_status(status(ServiceState::Stopped, ServiceControlAccept::empty()));
 }

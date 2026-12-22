@@ -1,7 +1,7 @@
 //! Loop utama: cek koneksi, klasifikasi masalah, dan jalankan pemulihan bertahap.
 
 use std::net::Ipv4Addr;
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::config::{Config, ConfigFile};
@@ -154,13 +154,58 @@ impl Planner {
     }
 }
 
-/// Penerima sinyal berhenti dari service control handler (atau tidak pernah, di mode konsol).
-pub struct Stopper(pub Receiver<()>);
+/// Alasan loop dibangunkan sebelum waktunya.
+pub enum Wake {
+    /// Diminta berhenti (service control handler).
+    Stop,
+    /// Windows melaporkan perubahan adapter/alamat IP.
+    NetChange,
+}
 
-impl Stopper {
-    /// Tidur selama `d`; `true` bila diminta berhenti.
+enum Woke {
+    Timeout,
+    Stop,
+    Net,
+}
+
+/// Kanal sinyal untuk loop. Pengirimnya ikut disimpan agar kanal tidak pernah putus
+/// (di mode konsol tidak ada yang mengirim `Stop`; hentikan dengan Ctrl+C).
+pub struct Signals {
+    tx: Sender<Wake>,
+    rx: Receiver<Wake>,
+}
+
+impl Default for Signals {
+    fn default() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self { tx, rx }
+    }
+}
+
+impl Signals {
+    pub fn sender(&self) -> Sender<Wake> {
+        self.tx.clone()
+    }
+
+    fn wait_until(&self, t: Instant) -> Woke {
+        match self.rx.recv_timeout(t.saturating_duration_since(Instant::now())) {
+            Ok(Wake::Stop) => Woke::Stop,
+            Ok(Wake::NetChange) => Woke::Net,
+            Err(RecvTimeoutError::Timeout) => Woke::Timeout,
+            Err(RecvTimeoutError::Disconnected) => Woke::Stop,
+        }
+    }
+
+    /// Tidur selama `d`, mengabaikan perubahan jaringan; `true` bila diminta berhenti.
     pub fn sleep(&self, d: Duration) -> bool {
-        !matches!(self.0.recv_timeout(d), Err(RecvTimeoutError::Timeout))
+        let until = Instant::now() + d;
+        loop {
+            match self.wait_until(until) {
+                Woke::Stop => return true,
+                Woke::Timeout => return false,
+                Woke::Net => {}
+            }
+        }
     }
 }
 
@@ -176,6 +221,11 @@ pub fn format_duration(d: Duration) -> String {
 /// Notifikasi "putus" baru dikirim setelah sekian cek gagal berturut-turut,
 /// agar gangguan sesaat tidak memunculkan dua notifikasi.
 const NOTIFY_AFTER_FAILS: u32 = 2;
+/// Selama putus, cek ulang secepat ini (konfirmasi gangguan & deteksi pulih) tanpa menunggu interval.
+const QUICK_RECHECK: Duration = Duration::from_secs(5);
+/// Setelah Windows melaporkan perubahan jaringan, tunggu sebentar agar perubahan beruntun
+/// (adapter turun → rute pindah → alamat baru) selesai dulu sebelum dicek.
+const NET_SETTLE: Duration = Duration::from_secs(2);
 
 fn capitalize(s: &str) -> String {
     let mut c = s.chars();
@@ -189,7 +239,7 @@ struct Outage {
     notified: bool,
 }
 
-pub fn run(mut file: ConfigFile, dry_run: bool, stop: Stopper, origin: Origin) {
+pub fn run(mut file: ConfigFile, dry_run: bool, stop: Signals, origin: Origin) {
     let mut cfg = file.load();
     logln!(
         "Watchdog mulai (v{}{}) — interval {} dtk, target {:?}",
@@ -207,6 +257,11 @@ pub fn run(mut file: ConfigFile, dry_run: bool, stop: Stopper, origin: Origin) {
     let mut outage: Option<Outage> = None;
     let mut last_status: Option<Status> = None;
     let mut last_check_wall = SystemTime::now();
+    let _netwatch = crate::netwatch::watch(stop.sender());
+    // Cek terjadwal (tiap interval) yang menjalankan langkah pemulihan. Cek tambahan karena
+    // perubahan jaringan atau konfirmasi cepat hanya mendeteksi & memberi notifikasi, agar
+    // hitungan `renew_after_fails` dan jeda restart tetap mengikuti interval.
+    let mut next_regular = Instant::now();
 
     loop {
         if let Some(new) = file.reload_if_changed() {
@@ -234,6 +289,10 @@ pub fn run(mut file: ConfigFile, dry_run: bool, stop: Stopper, origin: Origin) {
         let adapters = net::physical_adapters();
         let status = probe(&cfg, &adapters);
         let now = Instant::now();
+        let regular = now >= next_regular;
+        if regular {
+            next_regular = now + cfg.interval();
+        }
 
         if status.is_online() {
             if let Some(o) = outage.take() {
@@ -277,7 +336,7 @@ pub fn run(mut file: ConfigFile, dry_run: bool, stop: Stopper, origin: Origin) {
                 }
             }
 
-            if let Status::LocalDown { .. } = status {
+            if let (true, Status::LocalDown { .. }) = (regular, &status) {
                 match planner.on_local_failure(now) {
                     Some(Action::RenewDhcp) => {
                         logln!("Pemulihan: release/renew DHCP, flush DNS, reconnect Wi-Fi");
@@ -301,8 +360,19 @@ pub fn run(mut file: ConfigFile, dry_run: bool, stop: Stopper, origin: Origin) {
         }
 
         last_status = Some(status);
-        if stop.sleep(cfg.interval()) {
-            break;
+        let wake_at = match &outage {
+            Some(_) => next_regular.min(Instant::now() + QUICK_RECHECK),
+            None => next_regular,
+        };
+        match stop.wait_until(wake_at) {
+            Woke::Stop => break,
+            Woke::Timeout => {}
+            // Kumpulkan rentetan notifikasi yang menyusul sebelum mengecek.
+            Woke::Net => {
+                if stop.sleep(NET_SETTLE) {
+                    break;
+                }
+            }
         }
     }
     logln!("Watchdog berhenti");
