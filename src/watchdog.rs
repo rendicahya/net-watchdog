@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::config::{Config, ConfigFile};
 use crate::logln;
-use crate::net::{self, Adapter, HttpResult};
+use crate::net::{self, Adapter, AdapterKind, HttpResult};
 use crate::notify::{self, Kind, Origin};
 use crate::recover::{self, Recovery};
 
@@ -237,6 +237,13 @@ struct Outage {
     fails: u32,
     last: Status,
     notified: bool,
+    /// Reconnect Wi-Fi cepat sudah dicoba untuk gangguan ini.
+    wifi_retried: bool,
+}
+
+/// Ada adapter Wi-Fi aktif yang tidak tersambung (bukan dinonaktifkan pengguna)?
+fn wifi_disconnected(adapters: &[Adapter]) -> bool {
+    adapters.iter().any(|a| a.kind == AdapterKind::Wifi && a.enabled && !a.connected)
 }
 
 pub fn run(mut file: ConfigFile, dry_run: bool, stop: Signals, origin: Origin) {
@@ -320,7 +327,13 @@ pub fn run(mut file: ConfigFile, dry_run: bool, stop: Signals, origin: Origin) {
             match &mut outage {
                 None => {
                     logln!("Internet putus: {}", status.describe());
-                    outage = Some(Outage { since: now, fails: 0, last: status.clone(), notified: false });
+                    outage = Some(Outage {
+                        since: now,
+                        fails: 0,
+                        last: status.clone(),
+                        notified: false,
+                        wifi_retried: false,
+                    });
                 }
                 Some(o) if !o.last.same_kind(&status) => {
                     logln!("Status berubah: {}", status.describe());
@@ -333,6 +346,14 @@ pub fn run(mut file: ConfigFile, dry_run: bool, stop: Signals, origin: Origin) {
                 if cfg.notify && !o.notified && o.fails >= NOTIFY_AFTER_FAILS {
                     o.notified = true;
                     notify::send(origin, Kind::Down, &capitalize(&status.describe()));
+                }
+                // Wi-Fi yang terlepas langsung disambung ulang tanpa menunggu jadwal pemulihan:
+                // tidak mengganggu apa pun (adapter yang tersambung tidak disentuh) dan
+                // biasanya pulih dalam beberapa detik. Langkah berikutnya tetap ikut planner.
+                if matches!(status, Status::LocalDown { .. }) && !o.wifi_retried && wifi_disconnected(&adapters) {
+                    o.wifi_retried = true;
+                    logln!("Pemulihan cepat: reconnect Wi-Fi");
+                    recovery.reconnect_wifi(&adapters);
                 }
             }
 

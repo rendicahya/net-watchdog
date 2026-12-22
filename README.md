@@ -40,6 +40,7 @@ Pemulihan masalah lokal:
 
 | Kapan | Tindakan |
 |---|---|
+| Segera, jika Wi-Fi terlepas | reconnect Wi-Fi ke jaringan terakhir (adapter yang masih tersambung tidak disentuh) |
 | 2 cek gagal berturut-turut | release/renew DHCP pada adapter fisik yang terhubung, flush DNS, reconnect Wi-Fi |
 | 40 detik kemudian | restart semua adapter Ethernet & Wi-Fi fisik yang aktif, lalu reconnect Wi-Fi |
 | Masih gagal | restart diulang dengan jeda 2½ → 5 → 10 → 15 menit (15 menit seterusnya) |
