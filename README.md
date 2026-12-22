@@ -91,6 +91,7 @@ net-watchdog check            cek koneksi sekali dan tampilkan diagnosis
 net-watchdog install          pasang & jalankan sebagai Windows Service  (Administrator)
 net-watchdog uninstall        hentikan & hapus service                   (Administrator)
 net-watchdog run [--dry-run]  jalankan di konsol (debug); --dry-run = hanya log, tanpa tindakan
+net-watchdog version          tampilkan versi
 ```
 
 Setelah terpasang, `net-watchdog` bisa dipanggil dari folder program, misalnya `& "C:\Program Files\NetWatchdog\net-watchdog.exe" status`. `status` dan `check` tidak butuh Administrator.

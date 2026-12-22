@@ -55,8 +55,11 @@ fn stop_if_running(svc: &windows_service::service::Service) -> Res<()> {
     Ok(())
 }
 
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub fn install() -> Res<()> {
     require_admin()?;
+    println!("Memasang net-watchdog v{VERSION}");
 
     // 1. Hapus scheduled task versi PowerShell bila ada.
     if run_quiet("schtasks", &format!("/Query /TN {LEGACY_TASK}")) {
@@ -129,9 +132,9 @@ pub fn install() -> Res<()> {
         }
         None => manager.create_service(&info, service_access())?,
     };
-    svc.set_description(
-        "Memantau koneksi internet dan memulihkannya otomatis (renew DHCP, restart adapter, reconnect Wi-Fi).",
-    )?;
+    svc.set_description(format!(
+        "Memantau koneksi internet dan memulihkannya otomatis (renew DHCP, restart adapter, reconnect Wi-Fi). Versi {VERSION}."
+    ))?;
     svc.update_failure_actions(ServiceFailureActions {
         reset_period: ServiceFailureResetPeriod::After(Duration::from_secs(24 * 3600)),
         reboot_msg: None,
@@ -149,7 +152,7 @@ pub fn install() -> Res<()> {
 
     svc.start::<&str>(&[])?;
     wait_for_state(&svc, ServiceState::Running)?;
-    println!("Service '{SERVICE_NAME}' terpasang dan berjalan.");
+    println!("Service '{SERVICE_NAME}' v{VERSION} terpasang dan berjalan.");
     Ok(())
 }
 

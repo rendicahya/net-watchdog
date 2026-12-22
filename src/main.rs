@@ -17,8 +17,8 @@ use std::process::ExitCode;
 
 use config::Config;
 
-const USAGE: &str = "\
-net-watchdog — memulihkan koneksi internet secara otomatis
+const USAGE: &str = concat!("\
+net-watchdog v", env!("CARGO_PKG_VERSION"), " — memulihkan koneksi internet secara otomatis
 
 Pemakaian:
   net-watchdog status           status service, ringkasan gangguan 7 hari, dan 20 baris log terakhir
@@ -26,7 +26,8 @@ Pemakaian:
   net-watchdog install          pasang & jalankan sebagai Windows Service  (Administrator)
   net-watchdog uninstall        hentikan & hapus service                   (Administrator)
   net-watchdog run [--dry-run]  jalankan di konsol (debug); --dry-run = hanya log, tanpa tindakan
-";
+  net-watchdog version          tampilkan versi
+");
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -37,6 +38,10 @@ fn main() -> ExitCode {
         "uninstall" => install::uninstall(),
         "check" => {
             check();
+            Ok(())
+        }
+        "version" | "--version" | "-V" => {
+            println!("net-watchdog v{}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         "status" => {
