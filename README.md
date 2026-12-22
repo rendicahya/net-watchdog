@@ -63,7 +63,7 @@ Begitu internet kembali, semua hitungan direset dan durasi gangguan dicatat di l
 `install` akan:
 
 - menyalin exe ke `C:\Program Files\NetWatchdog\` (exe hasil download boleh dihapus setelahnya);
-- membuat config default (jika belum ada);
+- membuat config default; jika config sudah ada, opsi baru dari versi ini ditambahkan sebagai komentar (nilai Anda tidak diubah);
 - mendaftarkan dan menjalankan service `NetWatchdog` (start otomatis, berjalan sebagai LocalSystem, restart otomatis jika crash);
 - mematikan fitur hemat daya pada adapter jaringan (sering jadi penyebab adapter "tertidur");
 - menyetel semua profil Wi-Fi ke auto-connect;
@@ -83,7 +83,7 @@ Service dan exe dihapus; config dan log di `C:\ProgramData\NetWatchdog\` dibiark
 ## Pemakaian
 
 ```
-net-watchdog status           status service dan 20 baris log terakhir
+net-watchdog status           status service, ringkasan gangguan 7 hari, dan 20 baris log terakhir
 net-watchdog check            cek koneksi sekali dan tampilkan diagnosis
 net-watchdog install          pasang & jalankan sebagai Windows Service  (Administrator)
 net-watchdog uninstall        hentikan & hapus service                   (Administrator)
@@ -91,6 +91,16 @@ net-watchdog run [--dry-run]  jalankan di konsol (debug); --dry-run = hanya log,
 ```
 
 Setelah terpasang, `net-watchdog` bisa dipanggil dari folder program, misalnya `& "C:\Program Files\NetWatchdog\net-watchdog.exe" status`. `status` dan `check` tidak butuh Administrator.
+
+`status` juga merangkum gangguan 7 hari terakhir dari log, berguna untuk melihat apakah masalahnya lebih sering di PC atau di ISP:
+
+```
+Ringkasan 7 hari terakhir:
+  Gangguan: 3 kali, total 22 mnt 34 dtk, terlama 20 mnt 0 dtk
+  Penyebab: 2 di PC/LAN/Wi-Fi/router, 1 di modem/ISP
+  Restart : 1 gangguan perlu restart adapter
+  Terakhir: pulih 2026-12-21 11:20:00, setelah putus 20 mnt 0 dtk
+```
 
 `check` aman dijalankan kapan saja (tidak mengubah apa pun) dan berguna untuk melihat apa yang "dilihat" watchdog:
 
@@ -179,6 +189,7 @@ cargo build --release   # hasil: target\release\net-watchdog.exe
 |---|---|
 | `src/main.rs` | CLI |
 | `src/status.rs` | Perintah `status` |
+| `src/summary.rs` | Ringkasan gangguan dari log |
 | `src/watchdog.rs` | Loop utama, diagnosis, dan state machine pemulihan |
 | `src/net.rs` | Daftar adapter, gateway, ping ICMP, cek HTTP (Win32 IP Helper) |
 | `src/wifi.rs` | Native Wi-Fi API (profil, status, connect) |

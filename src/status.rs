@@ -6,14 +6,18 @@ use windows_service::service::{ServiceAccess, ServiceStartType, ServiceState};
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
 use crate::config::{self, SERVICE_NAME};
+use crate::summary;
 
 const TAIL_LINES: usize = 20;
+const SUMMARY_DAYS: u32 = 7;
 
 pub fn status() {
     print_service();
     println!("Config  : {}", config::config_path().display());
     let log = config::log_path();
     println!("Log     : {}", log.display());
+    println!();
+    print_summary(&log);
     println!();
     match tail(&log, TAIL_LINES) {
         Some(lines) if !lines.is_empty() => {
@@ -69,6 +73,16 @@ fn state_name(s: ServiceState) -> &'static str {
         ServiceState::PausePending => "sedang dijeda",
         ServiceState::ContinuePending => "sedang dilanjutkan",
     }
+}
+
+/// Ringkasan dari log lama (hasil rotasi) dan log sekarang, urut dari terlama.
+fn print_summary(log: &Path) {
+    let read = |p: &Path| std::fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
+    let old = read(&log.with_extension("log.old")).unwrap_or_default();
+    let Ok(cur) = read(log) else { return };
+    let Some(since) = summary::days_before(&crate::log::timestamp(), SUMMARY_DAYS) else { return };
+    let history = summary::parse(old.lines().chain(cur.lines()), &since);
+    summary::print(&history, SUMMARY_DAYS);
 }
 
 /// `n` baris terakhir file (log dibatasi 1 MB, jadi cukup dibaca utuh).

@@ -174,6 +174,67 @@ pub const DEFAULT_CONFIG_TOML: &str = r#"# Konfigurasi NetWatchdog. Hapus tanda 
 # notify = true
 "#;
 
+/// Komentar template versi lama yang sudah tidak berlaku.
+const OBSOLETE_LINES: &[(&str, &str)] = &[(
+    "# Restart service setelah mengubah file ini:  sc stop NetWatchdog && sc start NetWatchdog",
+    "# Perubahan dibaca otomatis pada pengecekan berikutnya, tanpa restart service.",
+)];
+
+/// Nama opsi pada baris `key = ...` atau `# key = ...`.
+fn option_key(line: &str) -> Option<&str> {
+    let s = line.trim_start().trim_start_matches('#').trim_start();
+    let (key, _) = s.split_once('=')?;
+    let key = key.trim_end();
+    (!key.is_empty() && key.chars().all(|c| c.is_ascii_lowercase() || c == '_')).then_some(key)
+}
+
+/// Melengkapi config yang sudah ada dengan opsi baru dari template (sebagai komentar,
+/// jadi nilainya tetap default) dan memperbarui komentar usang. Nilai pengguna tidak disentuh.
+/// Mengembalikan isi baru dan nama opsi yang ditambahkan, atau `None` bila tidak ada perubahan.
+pub fn upgrade(existing: &str) -> Option<(String, Vec<String>)> {
+    let nl = if existing.contains("\r\n") { "\r\n" } else { "\n" };
+    let known: Vec<&str> = existing.lines().filter_map(option_key).collect();
+
+    let mut added = Vec::new();
+    let mut block: Vec<&str> = Vec::new();
+    let mut desc: Vec<&str> = Vec::new();
+    for line in DEFAULT_CONFIG_TOML.lines() {
+        match option_key(line) {
+            Some(key) => {
+                if !known.contains(&key) {
+                    if !desc.is_empty() {
+                        block.push("");
+                        block.append(&mut desc);
+                    }
+                    block.push(line);
+                    added.push(key.to_string());
+                }
+                desc.clear();
+            }
+            None if line.trim().is_empty() => desc.clear(),
+            None => desc.push(line),
+        }
+    }
+
+    let mut text = existing.to_string();
+    for (old, new) in OBSOLETE_LINES {
+        text = text.replace(old, new);
+    }
+    if !added.is_empty() {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push_str(nl);
+        }
+        text.push_str(nl);
+        text.push_str(&format!("# --- Opsi baru di v{} ---", env!("CARGO_PKG_VERSION")));
+        text.push_str(nl);
+        for l in block.iter().skip_while(|l| l.is_empty()) {
+            text.push_str(l);
+            text.push_str(nl);
+        }
+    }
+    (text != existing).then_some((text, added))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,6 +278,37 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert_eq!(file.reload_if_changed().unwrap().interval_secs, 20);
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn upgrade_adds_missing_options_only() {
+        let v03 = DEFAULT_CONFIG_TOML
+            .replace(
+                "# Perubahan dibaca otomatis pada pengecekan berikutnya, tanpa restart service.",
+                OBSOLETE_LINES[0].0,
+            )
+            .replace("# Notifikasi Windows saat internet putus (setelah 2 cek gagal) dan saat pulih.\n# notify = true\n", "")
+            .replace("# interval_secs = 20", "interval_secs = 30")
+            .replace('\n', "\r\n");
+        let (text, added) = upgrade(&v03).unwrap();
+        assert_eq!(added, vec!["notify"]);
+        assert!(text.contains("interval_secs = 30\r\n"));
+        assert!(text.contains("# Notifikasi Windows saat internet putus (setelah 2 cek gagal) dan saat pulih.\r\n# notify = true\r\n"));
+        assert!(!text.contains("sc stop"));
+        assert!(!text.replace("\r\n", "").contains('\n'), "line endings preserved");
+        assert_eq!(Config::parse(&text).unwrap().interval_secs, 30);
+        // Sekali di-upgrade, tidak berubah lagi.
+        assert!(upgrade(&text).is_none());
+        assert!(upgrade(DEFAULT_CONFIG_TOML).is_none());
+    }
+
+    #[test]
+    fn upgrade_respects_options_already_set() {
+        let (text, added) = upgrade("notify = false").unwrap();
+        assert!(!added.contains(&"notify".to_string()));
+        assert!(added.contains(&"interval_secs".to_string()));
+        assert!(text.starts_with("notify = false\n\n# --- Opsi baru"));
+        assert!(!Config::parse(&text).unwrap().notify);
     }
 
     #[test]

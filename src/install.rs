@@ -92,8 +92,21 @@ pub fn install() -> Res<()> {
     let cfg_path = config::config_path();
     if !cfg_path.exists() {
         std::fs::write(&cfg_path, config::DEFAULT_CONFIG_TOML)?;
+        println!("Config  : {} (baru)", cfg_path.display());
+    } else {
+        let note = match std::fs::read_to_string(&cfg_path).ok().and_then(|t| config::upgrade(&t)) {
+            Some((text, added)) => {
+                std::fs::write(&cfg_path, text)?;
+                if added.is_empty() {
+                    " (komentar diperbarui)".to_string()
+                } else {
+                    format!(" (opsi baru ditambahkan sebagai komentar: {})", added.join(", "))
+                }
+            }
+            None => String::new(),
+        };
+        println!("Config  : {}{note}", cfg_path.display());
     }
-    println!("Config  : {}", cfg_path.display());
     println!("Log     : {}", config::log_path().display());
 
     // 4. Daftarkan / perbarui service.

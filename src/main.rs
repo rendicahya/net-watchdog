@@ -8,6 +8,7 @@ mod notify;
 mod recover;
 mod service;
 mod status;
+mod summary;
 mod watchdog;
 mod wifi;
 
@@ -20,7 +21,7 @@ const USAGE: &str = "\
 net-watchdog — memulihkan koneksi internet secara otomatis
 
 Pemakaian:
-  net-watchdog status           status service dan 20 baris log terakhir
+  net-watchdog status           status service, ringkasan gangguan 7 hari, dan 20 baris log terakhir
   net-watchdog check            cek koneksi sekali dan tampilkan diagnosis
   net-watchdog install          pasang & jalankan sebagai Windows Service  (Administrator)
   net-watchdog uninstall        hentikan & hapus service                   (Administrator)
